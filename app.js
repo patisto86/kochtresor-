@@ -4,33 +4,35 @@
 
 const DB_NAME = 'KochTresorDB';
 const DB_VERSION = 1;
-const DATA_SCHEMA_VERSION = '2026-11-28-v46-clean-ui-brochure-fix';
+const DATA_SCHEMA_VERSION = '2026-11-28-v48-brochure-pages-fix';
 
-function getOrCreateHouseholdSyncSecret() {
-  try {
-    let existing =
-      (typeof state !== 'undefined' && state?.household?.syncSecret) ||
-      localStorage.getItem('kt_household_sync_secret') ||
-      localStorage.getItem('kt_sync_secret') ||
-      '';
-    if (existing && existing.length >= 12) {
-      localStorage.setItem('kt_household_sync_secret', existing);
-      localStorage.setItem('kt_sync_secret', existing);
-      return existing;
-    }
-    const arr = new Uint8Array(16);
-    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-      crypto.getRandomValues(arr);
-    } else {
-      for (let i = 0; i < 16; i++) arr[i] = Math.floor(Math.random() * 256);
-    }
-    existing = Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem('kt_household_sync_secret', existing);
-    localStorage.setItem('kt_sync_secret', existing);
-    return existing;
-  } catch (_) {
-    return 'kt_default_sec_86399_bobingen';
+function deriveHouseholdSecretFromCode(rawCode) {
+  const clean = String(rawCode || 'FAMILIE').trim().toUpperCase();
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const salted = `KT_V47_BOBINGEN_86399::${clean}::SUPABASE_RLS`;
+  for (let i = 0; i < salted.length; i++) {
+    const ch = salted.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= ch + i * 131;
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
   }
+  return `kts_${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}_${clean.length}`;
+}
+
+function getOrCreateHouseholdSyncSecret(overrideCode = '') {
+  const activeCode =
+    overrideCode ||
+    (typeof state !== 'undefined' && state?.household?.code) ||
+    (typeof localStorage !== 'undefined' ? localStorage.getItem('kt_household_code') : '') ||
+    'FAMILIE';
+  const derived = deriveHouseholdSecretFromCode(activeCode);
+  try {
+    localStorage.setItem('kt_household_sync_secret', derived);
+    localStorage.setItem('kt_sync_secret', derived);
+  } catch (_) {}
+  return derived;
 }
 
 if (typeof window !== 'undefined' && /\.netlify\.app$/i.test(window.location.hostname || '')) {
@@ -859,11 +861,11 @@ async function ensureDemoOfflineVideo() {
 // ============================================================================
 window.addEventListener('DOMContentLoaded', async () => {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=46').then((reg) => reg.update()).catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=48').then((reg) => reg.update()).catch(() => {});
   }
   if ('caches' in window) {
     caches.keys().then((keys) => {
-      keys.filter((k) => k !== 'kochtresor-v46').forEach((k) => caches.delete(k));
+      keys.filter((k) => k !== 'kochtresor-v48').forEach((k) => caches.delete(k));
     }).catch(() => {});
   }
 
@@ -7560,45 +7562,55 @@ function renderHouseholdSettings() {
         <div style="font-size:12.5px; font-weight:800; color:${state.household.syncStatus === 'error' ? '#fbbf24' : sbReady ? '#6ee7b7' : '#93c5fd'};">
           ${syncHeadline}
         </div>
-        <span class="validity-pill valid-active" style="font-size:10px;">🔒 RLS v46 · ${escapeHtml(state.household.code)}</span>
+        <span class="validity-pill valid-active" style="font-size:10px;">🔒 RLS v48 · ${escapeHtml(state.household.code)}</span>
       </div>
       <div style="font-size:11.5px; color:#cbd5e1; line-height:1.45; margin-bottom:6px;">
         ${
           sbConnectedClean
-            ? `Rezepte, Einkaufsliste &amp; Wochenplan (inkl. Portionen) bleiben automatisch &amp; per <strong>RLS-Haushalts-Schlüssel</strong> geschützt über <strong>Supabase</strong> synchron.`
+            ? `Rezepte, Einkaufsliste &amp; Wochenplan (inkl. Portionen) bleiben automatisch &amp; VPN-sicher per <strong>RLS-Serverfunktion</strong> über <strong>Supabase</strong> synchron.`
             : `Kostenlose Cloud-Datenbank über <a href="https://supabase.com" target="_blank" rel="noopener" style="color:#6ee7b7; text-decoration:underline; font-weight:700;">supabase.com ↗</a> (Frankfurt, keine Kreditkarte).`
         }
         ${state.household.lastSyncError ? `<div style="color:#f87171; margin-top:5px; font-weight:700;">❌ ${escapeHtml(state.household.lastSyncError)}</div>` : ''}
       </div>
       ${sbConnectedClean ? '' : sbConfigFieldsHtml}
       <details style="margin-top:4px; font-size:11px; color:var(--text-muted);">
-        <summary style="cursor:pointer; font-weight:700; color:#93c5fd;">🔒 Technik, Supabase-Daten &amp; Sicherheits-SQL (RLS aktivieren)</summary>
+        <summary style="cursor:pointer; font-weight:700; color:#93c5fd;">🔒 Technik, Supabase-Daten &amp; Sicherheits-SQL (v47 VPN-sicher)</summary>
         <div style="margin-top:6px; padding-top:6px; border-top:1px solid var(--border); line-height:1.5;">
           ${sbConnectedClean ? sbConfigFieldsHtml : ''}
-          <div style="margin-bottom:4px; color:#6ee7b7; font-weight:700;">Supabase SQL Editor → New Query (behebt die Supabase-Sicherheitswarnung dauerhaft):</div>
-          <pre style="background:#020617; color:#6ee7b7; padding:8px; border-radius:8px; font-size:10px; overflow-x:auto; white-space:pre-wrap; margin-bottom:6px;">create table if not exists public.household_sync (
-  household_code text primary key,
-  sync_secret text,
-  data jsonb not null default '{}'::jsonb,
-  updated_at timestamptz not null default now()
-);
-alter table public.household_sync add column if not exists sync_secret text;
+          <div style="margin-bottom:4px; color:#6ee7b7; font-weight:700;">Supabase SQL Editor → New Query (behebt 401-Fehler &amp; Supabase-Warnung dauerhaft):</div>
+          <pre style="background:#020617; color:#6ee7b7; padding:8px; border-radius:8px; font-size:10px; overflow-x:auto; white-space:pre-wrap; margin-bottom:6px;">alter table public.household_sync add column if not exists sync_secret text;
+update public.household_sync set sync_secret = null;
 alter table public.household_sync enable row level security;
-revoke truncate, references, trigger on table public.household_sync from anon, authenticated;
-grant select, insert, update, delete on table public.household_sync to anon, authenticated;
 drop policy if exists "kt_rls_select" on public.household_sync;
 drop policy if exists "kt_rls_insert" on public.household_sync;
 drop policy if exists "kt_rls_update" on public.household_sync;
 drop policy if exists "kt_rls_delete" on public.household_sync;
-create policy "kt_rls_select" on public.household_sync for select to anon, authenticated
-  using (household_code = coalesce((current_setting('request.headers', true)::json-&gt;&gt;'x-household-code'), '') and (sync_secret is null or sync_secret = '' or sync_secret = coalesce((current_setting('request.headers', true)::json-&gt;&gt;'x-household-secret'), '')));
-create policy "kt_rls_insert" on public.household_sync for insert to anon, authenticated
-  with check (household_code = coalesce((current_setting('request.headers', true)::json-&gt;&gt;'x-household-code'), '') and length(coalesce((current_setting('request.headers', true)::json-&gt;&gt;'x-household-secret'), '')) &gt;= 12 and (sync_secret is null or sync_secret = coalesce((current_setting('request.headers', true)::json-&gt;&gt;'x-household-secret'), '')));
-create policy "kt_rls_update" on public.household_sync for update to anon, authenticated
-  using (household_code = coalesce((current_setting('request.headers', true)::json-&gt;&gt;'x-household-code'), '') and (sync_secret is null or sync_secret = '' or sync_secret = coalesce((current_setting('request.headers', true)::json-&gt;&gt;'x-household-secret'), '')))
-  with check (household_code = coalesce((current_setting('request.headers', true)::json-&gt;&gt;'x-household-code'), '') and length(coalesce((current_setting('request.headers', true)::json-&gt;&gt;'x-household-secret'), '')) &gt;= 12);
-create policy "kt_rls_delete" on public.household_sync for delete to anon, authenticated
-  using (household_code = coalesce((current_setting('request.headers', true)::json-&gt;&gt;'x-household-code'), '') and sync_secret = coalesce((current_setting('request.headers', true)::json-&gt;&gt;'x-household-secret'), ''));</pre>
+revoke all on table public.household_sync from anon, authenticated;
+create or replace function public.kt_get_household(p_code text, p_secret text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_row public.household_sync%rowtype;
+begin
+  select * into v_row from public.household_sync where household_code = upper(trim(coalesce(p_code, '')));
+  if not found then return null; end if;
+  if v_row.sync_secret is not null and v_row.sync_secret &lt;&gt; '' and v_row.sync_secret &lt;&gt; trim(coalesce(p_secret, '')) then
+    raise exception 'Ungültiger Schlüssel' using errcode = '42501';
+  end if;
+  return v_row.data;
+end; $$;
+create or replace function public.kt_save_household(p_code text, p_secret text, p_data jsonb) returns boolean language plpgsql security definer set search_path = public as $$
+declare v_code text := upper(trim(coalesce(p_code, ''))); v_sec text := trim(coalesce(p_secret, '')); v_old text;
+begin
+  select sync_secret into v_old from public.household_sync where household_code = v_code;
+  if found and v_old is not null and v_old &lt;&gt; '' and v_old &lt;&gt; v_sec then
+    raise exception 'Ungültiger Schlüssel' using errcode = '42501';
+  end if;
+  insert into public.household_sync (household_code, sync_secret, data, updated_at)
+  values (v_code, v_sec, coalesce(p_data, '{}'::jsonb), now())
+  on conflict (household_code) do update set sync_secret = excluded.sync_secret, data = excluded.data, updated_at = now();
+  return true;
+end; $$;
+grant execute on function public.kt_get_household(text, text) to anon, authenticated;
+grant execute on function public.kt_save_household(text, text, jsonb) to anon, authenticated;
+notify pgrst, 'reload schema';</pre>
           • Öffentliche URL: <a href="${escapeHtml(pubBase)}" target="_blank" rel="noopener" style="color:#34d399; font-weight:700; word-break:break-all;">${escapeHtml(pubBase)}</a><br/>
           • Heim-WLAN: <a href="${escapeHtml(lanBase)}" target="_blank" rel="noopener" style="color:#93c5fd; font-weight:700; word-break:break-all;">${escapeHtml(lanBase)}</a>
         </div>
@@ -7796,15 +7808,12 @@ function normalizeSupabaseBaseUrl(rawUrl) {
 
 function getSupabaseHeaders(extra = {}) {
   const key = (state.household.sbKey || '').trim();
-  const code = (state.household.code || 'FAMILIE').trim().toUpperCase();
-  const secret = getOrCreateHouseholdSyncSecret();
+  // Wichtig: KEINE eigenen x-* Spezial-Header senden (werden von VPNs / Proxies / CORS oft gefiltert!).
+  // Der Haushalts-Schlüssel wird sicher im JSON-Body an die Supabase-RPC-Funktion übergeben.
   const base = {
     apikey: key,
-    'x-household-code': code,
-    'x-household-secret': secret,
     ...extra
   };
-  // Legacy JWT-Keys (eyJ...) benötigen zusätzlich Authorization: Bearer; neue sb_publishable_-Keys nur apikey!
   if (key.startsWith('eyJ')) {
     base.Authorization = `Bearer ${key}`;
   }
@@ -7814,69 +7823,95 @@ function getSupabaseHeaders(extra = {}) {
 async function supabaseGetHouseholdData() {
   const baseUrl = normalizeSupabaseBaseUrl(state.household.sbUrl);
   const code = (state.household.code || 'FAMILIE').trim().toUpperCase();
-  const url = `${baseUrl}/rest/v1/household_sync?household_code=eq.${encodeURIComponent(code)}&select=data,updated_at`;
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: getSupabaseHeaders({ Accept: 'application/json' }),
+  const secret = getOrCreateHouseholdSyncSecret(code);
+
+  // 1. Primär: VPN- & RLS-sicherer Aufruf über Supabase RPC (kt_get_household)
+  const rpcRes = await fetch(`${baseUrl}/rest/v1/rpc/kt_get_household`, {
+    method: 'POST',
+    headers: getSupabaseHeaders({
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    }),
+    body: JSON.stringify({ p_code: code, p_secret: secret }),
     cache: 'no-store'
   });
-  if (!res.ok) {
-    const errTxt = await res.text().catch(() => '');
-    throw new Error(`Supabase GET HTTP ${res.status}${errTxt ? `: ${errTxt.slice(0, 120)}` : ''}`);
+
+  if (rpcRes.ok) {
+    const data = await rpcRes.json();
+    return data && typeof data === 'object' ? data : null;
   }
-  const rows = await res.json();
-  if (Array.isArray(rows) && rows.length > 0 && rows[0].data) {
-    return rows[0].data;
+
+  // 2. Fallback falls der Nutzer das v47 SQL-Skript noch nicht ausgeführt hat (HTTP 404 = RPC existiert noch nicht)
+  if (rpcRes.status === 404) {
+    const legacyUrl = `${baseUrl}/rest/v1/household_sync?household_code=eq.${encodeURIComponent(code)}&select=data,updated_at`;
+    const res = await fetch(legacyUrl, {
+      method: 'GET',
+      headers: getSupabaseHeaders({ Accept: 'application/json' }),
+      cache: 'no-store'
+    });
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      throw new Error(`Supabase GET HTTP ${res.status}${errTxt ? `: ${errTxt.slice(0, 120)}` : ''}`);
+    }
+    const rows = await res.json();
+    return Array.isArray(rows) && rows.length > 0 && rows[0].data ? rows[0].data : null;
   }
-  return null;
+
+  const errTxt = await rpcRes.text().catch(() => '');
+  throw new Error(`Supabase GET HTTP ${rpcRes.status}${errTxt ? `: ${errTxt.slice(0, 120)}` : ''}`);
 }
 
 async function supabaseUpsertHouseholdData(payload) {
   const baseUrl = normalizeSupabaseBaseUrl(state.household.sbUrl);
   const code = (state.household.code || 'FAMILIE').trim().toUpperCase();
-  const secret = getOrCreateHouseholdSyncSecret();
-  const url = `${baseUrl}/rest/v1/household_sync?on_conflict=household_code`;
+  const secret = getOrCreateHouseholdSyncSecret(code);
 
-  // 1. Primär mit sync_secret (für aktiviertes Row Level Security / RLS) speichern
-  let res = await fetch(url, {
+  // 1. Primär: VPN- & RLS-sicherer Aufruf über Supabase RPC (kt_save_household)
+  const rpcRes = await fetch(`${baseUrl}/rest/v1/rpc/kt_save_household`, {
     method: 'POST',
     headers: getSupabaseHeaders({
       'Content-Type': 'application/json',
-      Prefer: 'resolution=merge-duplicates,return=minimal'
+      Accept: 'application/json'
     }),
     body: JSON.stringify({
-      household_code: code,
-      sync_secret: secret,
-      data: payload,
-      updated_at: new Date().toISOString()
+      p_code: code,
+      p_secret: secret,
+      p_data: payload
     })
   });
 
-  // 2. Sanfter Rückfall auf 3 Spalten, falls der Nutzer das neue RLS-SQL-Skript noch nicht im Supabase SQL Editor ausgeführt hat
-  if (!res.ok && res.status === 400) {
-    const errCheck = await res.text().catch(() => '');
-    if (/sync_secret/i.test(errCheck)) {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: getSupabaseHeaders({
-          'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates,return=minimal'
-        }),
-        body: JSON.stringify({
-          household_code: code,
-          data: payload,
-          updated_at: new Date().toISOString()
-        })
-      });
-    } else {
-      throw new Error(`Supabase SAVE HTTP ${res.status}${errCheck ? `: ${errCheck.slice(0, 120)}` : ''}`);
-    }
+  if (rpcRes.ok) {
+    return;
   }
 
-  if (!res.ok) {
-    const errTxt = await res.text().catch(() => '');
-    throw new Error(`Supabase SAVE HTTP ${res.status}${errTxt ? `: ${errTxt.slice(0, 120)}` : ''}`);
+  // 2. Fallback falls das v47 SQL-Skript noch nicht im Supabase SQL Editor ausgeführt wurde (HTTP 404)
+  if (rpcRes.status === 404) {
+    const url = `${baseUrl}/rest/v1/household_sync?on_conflict=household_code`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: getSupabaseHeaders({
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      }),
+      body: JSON.stringify({
+        household_code: code,
+        data: payload,
+        updated_at: new Date().toISOString()
+      })
+    });
+    if (!res.ok) {
+      const errCheck = await res.text().catch(() => '');
+      throw new Error(
+        res.status === 401 || /42501/i.test(errCheck)
+          ? 'Bitte das kurze v47-SQL-Skript im Supabase SQL Editor ausführen (siehe unten unter Technik/SQL)!'
+          : `Supabase SAVE HTTP ${res.status}${errCheck ? `: ${errCheck.slice(0, 120)}` : ''}`
+      );
+    }
+    return;
   }
+
+  const errTxt = await rpcRes.text().catch(() => '');
+  throw new Error(`Supabase SAVE HTTP ${rpcRes.status}${errTxt ? `: ${errTxt.slice(0, 120)}` : ''}`);
 }
 
 async function saveAndTestSupabaseSync() {
@@ -8824,8 +8859,8 @@ async function downloadStandaloneAppFile() {
   try {
     showToast('📦 Erstelle eigenständige App-Datei zum direkten Download...');
     const [cssRes, jsRes] = await Promise.all([
-      fetch('./styles.css?v=46').then((r) => r.text()).catch(() => ''),
-      fetch('./app.js?v=46').then((r) => r.text()).catch(() => '')
+      fetch('./styles.css?v=48').then((r) => r.text()).catch(() => ''),
+      fetch('./app.js?v=48').then((r) => r.text()).catch(() => '')
     ]);
 
     const currentDoc = document.documentElement.outerHTML;
@@ -9712,28 +9747,38 @@ function isBrochureDateExpired(validUntilStr) {
   return vu.getTime() < Date.now() - 2 * 3600 * 1000;
 }
 
+const BROCHURE_GENERIC_COVER_FALLBACK =
+  'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=500&q=80';
+
 ALL_RETAILERS_META.forEach((meta) => {
   const liveInfo = KAUFDA_LIVE_BROCHURE_PAGES[meta.id];
   if (liveInfo) {
-    // Behalte die hochauflösenden Einzelseiten immer als sofort sichtbaren Offline-/Sofort-Fallback bereit,
-    // damit beim Öffnen NIEMALS eine leere Seite erscheint – und markiere abgelaufene Wochen für das sofortige Live-Update!
-    meta.fallbackContentId = liveInfo.contentId;
-    meta.fallbackPageUuids = liveInfo.pageUuids;
-    meta.coverUrl = liveInfo.coverUrl;
-    meta.highResCoverUrl = liveInfo.highResCoverUrl;
-    meta.pages = `${liveInfo.pageCount} Seiten`;
-    meta.pageUuids = liveInfo.pageUuids;
     if (!isBrochureDateExpired(liveInfo.validUntil)) {
+      meta.fallbackContentId = liveInfo.contentId;
+      meta.fallbackPageUuids = liveInfo.pageUuids;
+      meta.coverUrl = liveInfo.coverUrl;
+      meta.highResCoverUrl = liveInfo.highResCoverUrl;
+      meta.pages = `${liveInfo.pageCount} Seiten`;
+      meta.pageUuids = liveInfo.pageUuids;
       meta.contentId = liveInfo.contentId;
       meta.validFrom = liveInfo.validFrom;
       meta.validUntil = liveInfo.validUntil;
       meta.kaufdaUrl = `https://www.kaufda.de/contentViewer/static/${liveInfo.contentId}?page=1`;
       meta.brochureUrl = meta.kaufdaUrl;
     } else {
-      meta.contentId = liveInfo.contentId;
+      // WICHTIG: Abgelaufene Vorwochen-UUIDs werden bei Bonial vom CDN gelöscht (HTTP 404)!
+      // Daher niemals abgelaufene Vorwochen-Seiten setzen, sondern frisch für die aktuelle KW laden!
+      meta.fallbackContentId = '';
+      meta.fallbackPageUuids = [];
+      meta.pageUuids = [];
+      meta.pageImageUrls = [];
+      meta.contentId = '';
       meta.validFrom = '';
       meta.validUntil = '';
       meta.needsCurrentWeekFetch = true;
+      meta.coverUrl = BROCHURE_GENERIC_COVER_FALLBACK;
+      meta.highResCoverUrl = BROCHURE_GENERIC_COVER_FALLBACK;
+      meta.pages = 'Aktuelle KW';
       meta.kaufdaUrl = meta.cityUrl || `https://www.kaufda.de/Geschaefte/${encodeURIComponent(meta.kaufdaSlug || meta.id)}`;
       meta.brochureUrl = meta.kaufdaUrl;
     }
@@ -9991,8 +10036,8 @@ async function autoRefreshBrochuresIfNeeded() {
   try {
     renderOfferLocationAndValidityBar();
     const weekInfo = getCurrentOfferWeekRange();
-    const lastCycle = localStorage.getItem('kt_brochure_week_cycle_v45');
-    const lastFetchTs = parseInt(localStorage.getItem('kt_brochure_last_fetch_ts_v45') || '0', 10);
+    const lastCycle = localStorage.getItem('kt_brochure_week_cycle_v48');
+    const lastFetchTs = parseInt(localStorage.getItem('kt_brochure_last_fetch_ts_v48') || '0', 10);
     const nowTs = Date.now();
     const isSunday = new Date().getDay() === 0;
     const maxAgeMs = isSunday ? 2 * 3600 * 1000 : 8 * 3600 * 1000;
@@ -10000,13 +10045,18 @@ async function autoRefreshBrochuresIfNeeded() {
     const enabledSet = typeof getEnabledRetailerIds === 'function' ? getEnabledRetailerIds() : null;
     const allB = typeof getAllMergedBrochuresList === 'function' ? getAllMergedBrochuresList() : (state.brochures || []);
     const hasMissingOrExpiredCurrentKw = allB.some(
-      (b) => (!enabledSet || enabledSet.has(b.id)) && (!b.contentId || isBrochureDateExpired(b.validUntil))
+      (b) =>
+        (!enabledSet || enabledSet.has(b.id)) &&
+        (!b.contentId ||
+          isBrochureDateExpired(b.validUntil) ||
+          ((!Array.isArray(b.pageImageUrls) || b.pageImageUrls.length < 2) &&
+            (!Array.isArray(b.pageUuids) || b.pageUuids.length < 2)))
     );
 
     if (lastCycle !== weekInfo.cycleKey || nowTs - lastFetchTs > maxAgeMs || hasMissingOrExpiredCurrentKw) {
       await refreshAllLiveBrochures(true);
-      localStorage.setItem('kt_brochure_week_cycle_v45', weekInfo.cycleKey);
-      localStorage.setItem('kt_brochure_last_fetch_ts_v45', String(nowTs));
+      localStorage.setItem('kt_brochure_week_cycle_v48', weekInfo.cycleKey);
+      localStorage.setItem('kt_brochure_last_fetch_ts_v48', String(nowTs));
     }
   } catch (_) {}
 }
@@ -10022,159 +10072,373 @@ function upgradeKaufdaPageImageUrl(url, useUltraHd = true) {
 }
 
 function selectBestHighResBrochurePageUrl(imagesArr, fallbackUrl) {
-  if (!Array.isArray(imagesArr) || imagesArr.length === 0) {
+  if (!imagesArr) {
     return upgradeKaufdaPageImageUrl(fallbackUrl, true);
   }
-  // WICHTIG: Niemals imgs[0] nehmen, da imgs[0] bei KaufDA nur ein 75x96px Vorschaubild (?impolicy=previews) ist!
-  const zoomLargeObj = imagesArr.find(
-    (im) => im && im.url && (String(im.url).includes('impolicy=zoomlarge') || im.size === '2800x2800')
+  const list = Array.isArray(imagesArr)
+    ? imagesArr
+    : typeof imagesArr === 'object'
+      ? Object.entries(imagesArr).map(([k, v]) => (typeof v === 'string' ? { size: k, url: v } : v))
+      : [];
+  if (list.length === 0) {
+    return upgradeKaufdaPageImageUrl(fallbackUrl, true);
+  }
+  const zoomLargeObj = list.find(
+    (im) => im && im.url && (String(im.url).includes('impolicy=zoomlarge') || /2800|2400|zoom/i.test(String(im.size || '')))
   );
   if (zoomLargeObj) return zoomLargeObj.url;
 
-  const largeObj = imagesArr.find(
-    (im) => im && im.url && (String(im.url).includes('impolicy=large') || im.size === '1600x1600')
+  const largeObj = list.find(
+    (im) => im && im.url && (String(im.url).includes('impolicy=large') || /1600|1200|large/i.test(String(im.size || '')))
   );
   if (largeObj) return upgradeKaufdaPageImageUrl(largeObj.url, true);
 
-  const lastObj = imagesArr[imagesArr.length - 1];
+  const lastObj = list[list.length - 1];
   if (lastObj && lastObj.url) return upgradeKaufdaPageImageUrl(lastObj.url, true);
 
   return upgradeKaufdaPageImageUrl(fallbackUrl, true);
 }
 
-function buildVerifiedHighResPagesForRetailer(retMeta) {
-  const baseMeta = ALL_RETAILERS_META.find((r) => r.id === retMeta.id) || retMeta;
-  const liveInfo = KAUFDA_LIVE_BROCHURE_PAGES[retMeta.id] || KAUFDA_LIVE_BROCHURE_PAGES[baseMeta.id];
-  const uuids =
-    (Array.isArray(retMeta.pageUuids) && retMeta.pageUuids.length > 0 ? retMeta.pageUuids : null) ||
-    (Array.isArray(baseMeta.pageUuids) && baseMeta.pageUuids.length > 0 ? baseMeta.pageUuids : null) ||
-    (Array.isArray(retMeta.fallbackPageUuids) && retMeta.fallbackPageUuids.length > 0 ? retMeta.fallbackPageUuids : null) ||
-    (liveInfo && Array.isArray(liveInfo.pageUuids) ? liveInfo.pageUuids : []);
+function normalizeKaufdaPageImages(pageObj, pageIndex = 0) {
+  if (!pageObj) return null;
+  const rawImgs = pageObj.images;
+  const candidates = [];
+  if (Array.isArray(rawImgs)) {
+    rawImgs.forEach((im) => {
+      if (typeof im === 'string' && /^https?:\/\//i.test(im)) {
+        candidates.push({ url: im, size: '' });
+      } else if (im && typeof im === 'object' && im.url) {
+        candidates.push({ url: String(im.url), size: String(im.size || im.type || '') });
+      }
+    });
+  } else if (rawImgs && typeof rawImgs === 'object') {
+    Object.entries(rawImgs).forEach(([k, v]) => {
+      if (typeof v === 'string' && /^https?:\/\//i.test(v)) {
+        candidates.push({ url: v, size: k });
+      } else if (v && typeof v === 'object' && v.url) {
+        candidates.push({ url: String(v.url), size: String(v.size || k) });
+      }
+    });
+  }
+  if (candidates.length === 0 && typeof pageObj.largeUrl === 'string' && pageObj.largeUrl) {
+    return {
+      number: typeof pageObj.number === 'number' ? pageObj.number : pageIndex,
+      largeUrl: pageObj.largeUrl,
+      ultraHdUrl: pageObj.ultraHdUrl || pageObj.largeUrl,
+      rawUrl: pageObj.rawUrl || pageObj.largeUrl,
+      imageUrl: pageObj.largeUrl,
+      fallbackLargeUrl: pageObj.rawUrl || pageObj.fallbackLargeUrl || pageObj.largeUrl,
+      offers: Array.isArray(pageObj.offers) ? pageObj.offers : []
+    };
+  }
+  if (candidates.length === 0 && typeof pageObj.url === 'string' && /^https?:\/\//i.test(pageObj.url)) {
+    candidates.push({ url: pageObj.url, size: '' });
+  }
+  if (candidates.length === 0 && typeof pageObj.imageUrl === 'string' && /^https?:\/\//i.test(pageObj.imageUrl)) {
+    candidates.push({ url: pageObj.imageUrl, size: '' });
+  }
+  if (candidates.length === 0) return null;
 
-  if (Array.isArray(uuids) && uuids.length > 0) {
-    return uuids.map((uuid, idx) => ({
+  const zoomObj =
+    candidates.find((c) => /impolicy=zoomlarge/i.test(c.url) || /2800|2400|zoom/i.test(c.size)) ||
+    candidates[candidates.length - 1];
+  const largeObj =
+    candidates.find((c) => /[?&]impolicy=large(?:&|$)/i.test(c.url) || /1600|1200|^large$/i.test(c.size)) ||
+    zoomObj;
+
+  const rawOriginalUrl = largeObj.url || zoomObj.url;
+  const largeUrl = upgradeKaufdaPageImageUrl(rawOriginalUrl, false);
+  const ultraHdUrl = upgradeKaufdaPageImageUrl(zoomObj.url || rawOriginalUrl, true);
+
+  const pageOffers = [];
+  (pageObj.Validation || pageObj.offers || pageObj.contents || []).forEach((c) => {
+    if (c && (c.title || c.product?.name)) {
+      pageOffers.push({
+        title: c.title || c.product?.name || '',
+        price: c.price || c.deals?.[0]?.min ? `${String(c.deals?.[0]?.min || c.price).replace('.', ',')} €` : ''
+      });
+    }
+  });
+
+  return {
+    number: typeof pageObj.number === 'number' ? pageObj.number : pageIndex,
+    largeUrl: largeUrl || rawOriginalUrl,
+    ultraHdUrl: ultraHdUrl || rawOriginalUrl,
+    rawUrl: rawOriginalUrl,
+    imageUrl: largeUrl || rawOriginalUrl,
+    fallbackLargeUrl: rawOriginalUrl || largeUrl,
+    offers: pageOffers
+  };
+}
+
+function applyNormalizedPagesToBrochureMeta(targetMeta, brochureData) {
+  if (!targetMeta || !brochureData) return null;
+  const rawPages = Array.isArray(brochureData.pages)
+    ? brochureData.pages
+    : Array.isArray(brochureData.pages?.contents)
+      ? brochureData.pages.contents
+      : [];
+  const normalizedPages = rawPages
+    .map((pg, idx) => normalizeKaufdaPageImages(pg, idx))
+    .filter((p) => p && (p.largeUrl || p.ultraHdUrl));
+
+  // Akzeptiere nur echte mehrseitige Prospekte (>= 2 Seiten), niemals ein einzelnes Logo!
+  if (normalizedPages.length < 2) return null;
+
+  if (brochureData.contentId) {
+    targetMeta.contentId = brochureData.contentId;
+    const directViewer = `https://www.kaufda.de/contentViewer/static/${brochureData.contentId}?page=1`;
+    targetMeta.kaufdaUrl = directViewer;
+    targetMeta.brochureUrl = directViewer;
+  }
+  targetMeta.pageImageUrls = normalizedPages;
+  targetMeta.pages = `${normalizedPages.length} Seiten`;
+  targetMeta.needsCurrentWeekFetch = false;
+
+  const extractedUuids = [];
+  normalizedPages.forEach((p) => {
+    const m = String(p.largeUrl || '').match(/content-media\.bonial\.biz\/([0-9a-f-]{36})\/zoomlarge_page_\d+\.jpg/i);
+    if (m && m[1]) extractedUuids.push(m[1]);
+  });
+  if (extractedUuids.length === normalizedPages.length) {
+    targetMeta.pageUuids = extractedUuids;
+  } else {
+    targetMeta.pageUuids = [];
+  }
+
+  if (normalizedPages[0]?.largeUrl) {
+    targetMeta.coverUrl = normalizedPages[0].largeUrl;
+    targetMeta.highResCoverUrl = normalizedPages[0].ultraHdUrl || normalizedPages[0].largeUrl;
+  }
+  if (brochureData.validFrom) targetMeta.validFrom = brochureData.validFrom;
+  if (brochureData.validUntil) targetMeta.validUntil = brochureData.validUntil;
+  return normalizedPages;
+}
+
+function buildVerifiedHighResPagesForRetailer(retMeta) {
+  if (!retMeta) return [];
+  const baseMeta = ALL_RETAILERS_META.find((r) => r.id === retMeta.id) || retMeta;
+
+  // 1. Primär: Exakte, von KaufDA /pages verifizierte Seiten-URLs der aktuellen KW
+  if (
+    Array.isArray(retMeta.pageImageUrls) &&
+    retMeta.pageImageUrls.length >= 2 &&
+    !isBrochureDateExpired(retMeta.validUntil)
+  ) {
+    return retMeta.pageImageUrls.map((p, idx) => normalizeKaufdaPageImages(p, idx)).filter(Boolean);
+  }
+  if (
+    Array.isArray(baseMeta.pageImageUrls) &&
+    baseMeta.pageImageUrls.length >= 2 &&
+    !isBrochureDateExpired(baseMeta.validUntil)
+  ) {
+    return baseMeta.pageImageUrls.map((p, idx) => normalizeKaufdaPageImages(p, idx)).filter(Boolean);
+  }
+
+  // 2. Sekundär: Verifizierte mehrseitige pageUuids (nur wenn mindestens 2 Seiten und NICHT abgelaufen!)
+  const validUuids =
+    (Array.isArray(retMeta.pageUuids) && retMeta.pageUuids.length >= 2 && !isBrochureDateExpired(retMeta.validUntil)
+      ? retMeta.pageUuids
+      : null) ||
+    (Array.isArray(baseMeta.pageUuids) && baseMeta.pageUuids.length >= 2 && !isBrochureDateExpired(baseMeta.validUntil)
+      ? baseMeta.pageUuids
+      : null);
+
+  if (Array.isArray(validUuids) && validUuids.length >= 2) {
+    return validUuids.map((uuid, idx) => ({
       number: idx,
       largeUrl: `https://content-media.bonial.biz/${uuid}/zoomlarge_page_${idx}.jpg?impolicy=large`,
       ultraHdUrl: `https://content-media.bonial.biz/${uuid}/zoomlarge_page_${idx}.jpg?impolicy=zoomlarge`,
+      rawUrl: `https://content-media.bonial.biz/${uuid}/zoomlarge_page_${idx}.jpg?impolicy=large`,
       imageUrl: `https://content-media.bonial.biz/${uuid}/zoomlarge_page_${idx}.jpg?impolicy=large`,
-      fallbackLargeUrl: `https://content-media.bonial.biz/${uuid}/zoomlarge_page_0.jpg?impolicy=large`,
+      fallbackLargeUrl: `https://content-media.bonial.biz/${uuid}/zoomlarge_page_${idx}.jpg?impolicy=zoomlarge`,
       offers: []
     }));
   }
 
-  const rawCover = retMeta.coverUrl || retMeta.highResCoverUrl || baseMeta.coverUrl || '';
-  if (!rawCover || rawCover.includes('images.unsplash.com')) {
-    return [];
-  }
-
-  const singleLarge = upgradeKaufdaPageImageUrl(rawCover, false);
-  const singleUltra = upgradeKaufdaPageImageUrl(retMeta.highResCoverUrl || rawCover, true);
-  return [
-    {
-      number: 0,
-      largeUrl: singleLarge,
-      ultraHdUrl: singleUltra,
-      imageUrl: singleLarge,
-      fallbackLargeUrl: singleLarge,
-      offers: []
-    }
-  ];
+  // Noch nicht geladen -> gib [] zurück, damit der Reader sauber „Lade aktuelles KW-Prospekt...“ zeigt und live nachlädt!
+  return [];
 }
 
-// Direkter Browser-Loader für KaufDA-Einzelseiten (funktioniert auch ohne Backend / Edge Function!)
-async function fetchBrochurePagesDirectFromWeb(cid) {
-  if (!cid) return null;
-  const apiTarget = `https://content-viewer-be.kaufda.de/v1/brochures/${encodeURIComponent(cid)}?partner=kaufda_web`;
+let lastWorkingKaufdaTransport = '';
 
-  const parseViewerJson = (rawObj) => {
-    const content = rawObj?.content || rawObj;
-    const pagesArr = Array.isArray(content?.pages)
-      ? content.pages
-      : Array.isArray(content?.pages?.contents)
-        ? content.pages.contents
-        : [];
-    if (pagesArr.length === 0) return null;
-    return {
-      contentId: cid,
-      title: content?.title || '',
-      publisherName: content?.publisher?.name || '',
-      validFrom: content?.validFrom || '',
-      validUntil: content?.validUntil || '',
-      pages: pagesArr
-    };
-  };
-
-  // Versuch A: Direkter Abruf der KaufDA Viewer-JSON API
-  try {
-    const directRes = await fetch(apiTarget, { headers: { Accept: 'application/json' } });
-    if (directRes.ok) {
-      const parsed = parseViewerJson(await directRes.json());
-      if (parsed) return parsed;
+async function fetchKaufdaViewerJson(targetUrl) {
+  const transports = [
+    {
+      id: 'direct_bonial',
+      run: () =>
+        fetch(targetUrl, {
+          headers: { 'Bonial-Api-Consumer': 'web-content-viewer-fe', Accept: 'application/json' }
+        }).then((r) => (r.ok ? r.json() : null))
+    },
+    {
+      id: 'corsproxy_bonial',
+      run: () =>
+        fetch(`https://corsproxy.io/?url=${encodeURIComponent(targetUrl)}`, {
+          headers: { 'Bonial-Api-Consumer': 'web-content-viewer-fe', Accept: 'application/json' }
+        }).then((r) => (r.ok ? r.json() : null))
+    },
+    {
+      id: 'direct_plain',
+      run: () => fetch(targetUrl, { headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null))
+    },
+    {
+      id: 'thingproxy_bonial',
+      run: () =>
+        fetch(`https://thingproxy.freeboard.io/fetch/${targetUrl}`, {
+          headers: { 'Bonial-Api-Consumer': 'web-content-viewer-fe', Accept: 'application/json' }
+        }).then((r) => (r.ok ? r.json() : null))
+    },
+    {
+      id: 'codetabs',
+      run: () =>
+        fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`).then((r) =>
+          r.ok ? r.json() : null
+        )
+    },
+    {
+      id: 'allorigins',
+      run: () =>
+        fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`).then((r) =>
+          r.ok ? r.json() : null
+        )
     }
-  } catch (_) {}
+  ];
 
-  // Versuch B: Über unsere CORS-Fallback-Kette (AllOrigins / CodeTabs / CorsProxy)
-  try {
-    const proxyTxt = await fetchUrlContentWithCorsFallback(apiTarget);
-    if (proxyTxt && proxyTxt.trim().startsWith('{')) {
-      const parsed = parseViewerJson(JSON.parse(proxyTxt));
-      if (parsed) return parsed;
+  // Bevorzuge den zuletzt erfolgreichen Transportweg für sofortige Antwortzeiten
+  if (lastWorkingKaufdaTransport) {
+    const idx = transports.findIndex((t) => t.id === lastWorkingKaufdaTransport);
+    if (idx > 0) {
+      const [best] = transports.splice(idx, 1);
+      transports.unshift(best);
     }
-  } catch (_) {}
+  }
 
-  // Versuch C: Extrahiere alle Seiten-UUIDs aus dem statischen KaufDA ContentViewer über CORS-Proxy oder Jina
-  const viewerPageUrl = `https://www.kaufda.de/contentViewer/static/${encodeURIComponent(cid)}?page=1`;
-  const textCandidates = [];
-  try {
-    const htmlViaProxy = await fetchUrlContentWithCorsFallback(viewerPageUrl);
-    if (htmlViaProxy) textCandidates.push(htmlViaProxy);
-  } catch (_) {}
-  if (textCandidates.length === 0) {
+  for (const t of transports) {
     try {
-      const jRes = await fetch(`https://r.jina.ai/${viewerPageUrl}`, { headers: { Accept: 'application/json' } });
-      if (jRes.ok) {
-        const jData = await jRes.json();
-        if (jData?.data?.content) textCandidates.push(jData.data.content);
+      const timed = await Promise.race([
+        t.run(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 6500))
+      ]);
+      if (timed && typeof timed === 'object' && !timed.error) {
+        lastWorkingKaufdaTransport = t.id;
+        return timed;
       }
     } catch (_) {}
   }
+  return null;
+}
 
-  for (const rawTxt of textCandidates) {
-    const seenUuids = [];
-    const rx = /content-media\.bonial\.biz\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(?:zoomlarge_)?page_(\d+)/gi;
-    const byPage = new Map();
+function extractCandidateBrochureIdsFromText(rawText) {
+  const out = [];
+  if (!rawText) return out;
+  // WICHTIG: Ignoriere Bild-Asset-UUIDs (content-media.bonial.biz/<uuid>/...), da diese KEINE Prospekt-contentIds sind!
+  const cleaned = String(rawText).replace(/https?:\/\/content-media\.bonial\.biz\/[^\s"'<>)]+/gi, ' ');
+  const regexes = [
+    /contentViewer\/static\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi,
+    /"(?:contentId|brochureId|brochure_content_id)"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/gi,
+    /\/brochures\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi,
+    /\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/gi
+  ];
+  for (const rx of regexes) {
     let m;
-    while ((m = rx.exec(rawTxt)) !== null) {
-      const u = m[1];
-      const pIdx = parseInt(m[2], 10);
-      if (!isNaN(pIdx) && !byPage.has(pIdx)) byPage.set(pIdx, u);
+    while ((m = rx.exec(cleaned)) !== null && out.length < 18) {
+      const id = m[1].toLowerCase();
+      if (!out.includes(id)) out.push(id);
     }
-    if (byPage.size > 0) {
-      const sortedIdx = Array.from(byPage.keys()).sort((a, b) => a - b);
-      sortedIdx.forEach((k) => seenUuids.push(byPage.get(k)));
-    } else {
-      const genericRx = /content-media\.bonial\.biz\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//gi;
-      while ((m = genericRx.exec(rawTxt)) !== null) {
-        if (m[1] && !seenUuids.includes(m[1])) seenUuids.push(m[1]);
+  }
+  return out;
+}
+
+// Direkter Browser-Loader für KaufDA-Einzelseiten über /v1/brochures/<cid> UND /v1/brochures/<cid>/pages
+async function fetchBrochurePagesDirectFromWeb(cid, lat = '48.274', lng = '10.835', expectedRetailerId = '') {
+  if (!cid) return null;
+  const metaTarget = `https://content-viewer-be.kaufda.de/v1/brochures/${encodeURIComponent(cid)}?partner=kaufda_web&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`;
+  const pagesTarget = `https://content-viewer-be.kaufda.de/v1/brochures/${encodeURIComponent(cid)}/pages?partner=kaufda_web&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`;
+
+  // 1. Metadaten prüfen (Händler-Match & Gültigkeit)
+  let title = '';
+  let publisherName = '';
+  let validFrom = '';
+  let validUntil = '';
+  const metaJson = await fetchKaufdaViewerJson(metaTarget);
+  if (metaJson) {
+    const content = metaJson?.content || metaJson;
+    title = content?.title || '';
+    publisherName = content?.publisher?.name || '';
+    validFrom = content?.validFrom || content?.publishedFrom || '';
+    validUntil = content?.validUntil || content?.publishedUntil || '';
+    if (expectedRetailerId && (publisherName || title)) {
+      if (!doesBrochureMatchRetailer(expectedRetailerId, `${publisherName} ${title}`)) {
+        return null;
       }
     }
-    if (seenUuids.length > 0) {
+    if (validUntil && isBrochureDateExpired(validUntil)) {
+      return null;
+    }
+  }
+
+  // 2. WICHTIG: Alle Einzelseiten über den /pages Endpunkt abrufen!
+  const pagesJson = await fetchKaufdaViewerJson(pagesTarget);
+  if (pagesJson) {
+    const pagesArr = Array.isArray(pagesJson?.contents)
+      ? pagesJson.contents
+      : Array.isArray(pagesJson?.pages)
+        ? pagesJson.pages
+        : Array.isArray(pagesJson)
+          ? pagesJson
+          : [];
+    if (pagesArr.length >= 2) {
       return {
         contentId: cid,
-        title: '',
-        publisherName: '',
-        validFrom: '',
-        validUntil: '',
-        pages: seenUuids.map((uuid, idx) => ({
-          number: idx,
-          images: [
-            { url: `https://content-media.bonial.biz/${uuid}/zoomlarge_page_${idx}.jpg?impolicy=large`, size: '1600x1600' },
-            { url: `https://content-media.bonial.biz/${uuid}/zoomlarge_page_${idx}.jpg?impolicy=zoomlarge`, size: '2800x2800' }
-          ]
-        }))
+        title,
+        publisherName,
+        validFrom,
+        validUntil,
+        pages: pagesArr
       };
     }
   }
+
+  // 3. Headless-Browser-Fallback via Jina (rendert den echten KaufDA-Viewer, akzeptiert STRIKT nur echte page_<nr>-Bilder >= 2 Seiten!)
+  try {
+    const viewerPageUrl = `https://www.kaufda.de/contentViewer/static/${encodeURIComponent(cid)}?page=1`;
+    const jRes = await fetch(`https://r.jina.ai/${viewerPageUrl}`, {
+      headers: { Accept: 'application/json', 'X-Return-Format': 'html' }
+    });
+    if (jRes.ok) {
+      const rawTxt = await jRes.text();
+      const byPage = new Map();
+      const rx = /(https:\/\/content-media\.bonial\.biz\/[0-9a-f-]{36}\/[^\s"'<>?]*page_(\d+)\.(?:jpg|jpeg|webp|png))/gi;
+      let m;
+      while ((m = rx.exec(rawTxt)) !== null) {
+        const fullBase = m[1];
+        const pIdx = parseInt(m[2], 10);
+        if (!isNaN(pIdx) && !byPage.has(pIdx)) byPage.set(pIdx, fullBase);
+      }
+      if (byPage.size >= 2) {
+        const sortedIdx = Array.from(byPage.keys()).sort((a, b) => a - b);
+        return {
+          contentId: cid,
+          title,
+          publisherName,
+          validFrom,
+          validUntil,
+          pages: sortedIdx.map((k, idx) => {
+            const baseImg = byPage.get(k);
+            return {
+              number: idx,
+              images: [
+                { url: `${baseImg}?impolicy=large`, size: '1600x1600' },
+                { url: `${baseImg}?impolicy=zoomlarge`, size: '2800x2800' }
+              ]
+            };
+          })
+        };
+      }
+    }
+  } catch (_) {}
+
   return null;
 }
 
@@ -10238,8 +10502,10 @@ async function openInteractiveBrochureReader(retailerId, initialPage = 1, event 
   modal.classList.add('open');
   pushAppHistoryState('brochure');
 
-  // Nutze sofort die verifizierten Prospektseiten
+  // Nutze bereits geladene aktuelle KW-Seiten sofort; ansonsten lade live alle Einzelseiten der aktuellen KW
   const initialHdPages = buildVerifiedHighResPagesForRetailer(retMeta);
+  const alreadyFreshMultiPage =
+    initialHdPages.length >= 2 && retMeta.validUntil && !isBrochureDateExpired(retMeta.validUntil);
 
   state.activeBrochureReader = {
     retailerId: retMeta.id,
@@ -10249,114 +10515,35 @@ async function openInteractiveBrochureReader(retailerId, initialPage = 1, event 
     pageIndex: Math.max(0, (parseInt(initialPage, 10) || 1) - 1),
     zoomLevel: 0, // 0 = 100% Passend im Rahmen, 1 = 130% Lesemodus, 2 = 165% Detail-Zoom
     zoomed: false,
-    loading: true,
+    loading: !alreadyFreshMultiPage,
+    autoRetriedImg: false,
     pages: initialHdPages
   };
   renderBrochureReaderModalContent();
 
-  // Lade zusätzlich live alle Seiten der aktuellen KW über Supabase Edge Function, /api/kaufda-brochure oder Browser-Fallback
-  const liveEndpoints = [];
-  if (isSupabaseSyncConfigured()) {
-    const sbBase = normalizeSupabaseBaseUrl(state.household.sbUrl);
-    liveEndpoints.push(
-      `${sbBase}/functions/v1/kaufda-brochure?retailer=${encodeURIComponent(retMeta.label || retMeta.id)}&retailerId=${encodeURIComponent(retMeta.id)}&kaufdaSlug=${encodeURIComponent(retMeta.kaufdaSlug || '')}&slug=${encodeURIComponent(retMeta.slug || '')}&cityUrl=${encodeURIComponent(cityUrl)}&meinprospektUrl=${encodeURIComponent(meinprospektUrl)}&contentId=${encodeURIComponent(contentId)}&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`
-    );
-  }
-  liveEndpoints.push(
-    `/api/kaufda-brochure?retailerId=${encodeURIComponent(retMeta.id)}&contentId=${encodeURIComponent(contentId)}&cityUrl=${encodeURIComponent(cityUrl)}&meinprospektUrl=${encodeURIComponent(meinprospektUrl)}&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`
-  );
-
-  for (const apiUrl of liveEndpoints) {
-    try {
-      const res = await fetch(apiUrl);
-      if (res.ok) {
-        const data = await res.json();
-        const pubCheck = `${data?.publisherName || ''} ${data?.title || ''}`;
-        if (doesBrochureMatchRetailer(retMeta.id, pubCheck) && !isBrochureDateExpired(data?.validUntil)) {
-          const pagesArr = Array.isArray(data?.pages)
-            ? data.pages
-            : Array.isArray(data?.pages?.contents)
-              ? data.pages.contents
-              : [];
-          if (pagesArr.length > 0) {
-            const extractedUuids = [];
-            const parsedPages = pagesArr.map((p, idx) => {
-              const imgs = p.images || [];
-              const fallbackPageUrl =
-                initialHdPages[idx]?.ultraHdUrl ||
-                upgradeKaufdaPageImageUrl(retMeta.highResCoverUrl || retMeta.coverUrl, true);
-              const hdUrl = selectBestHighResBrochurePageUrl(imgs, fallbackPageUrl);
-              const uuidMatch = String(hdUrl || '').match(/content-media\.bonial\.biz\/([0-9a-f-]{36})\//i);
-              if (uuidMatch && uuidMatch[1]) extractedUuids.push(uuidMatch[1]);
-              const largeUrl = hdUrl.replace('impolicy=zoomlarge', 'impolicy=large');
-              const pageOffers = [];
-              (p.Validation || p.offers || p.contents || []).forEach((c) => {
-                if (c && (c.title || c.product?.name)) {
-                  pageOffers.push({
-                    title: c.title || c.product?.name || '',
-                    price: c.price || c.deals?.[0]?.min ? `${String(c.deals?.[0]?.min || c.price).replace('.', ',')} €` : ''
-                  });
-                }
-              });
-              return {
-                number: typeof p.number === 'number' ? p.number : idx,
-                largeUrl,
-                ultraHdUrl: hdUrl,
-                imageUrl: largeUrl,
-                fallbackLargeUrl: largeUrl,
-                offers: pageOffers
-              };
-            });
-            if (data.contentId) {
-              retMeta.contentId = data.contentId;
-              retMeta.kaufdaUrl = `https://www.kaufda.de/contentViewer/static/${data.contentId}?page=1`;
-              retMeta.brochureUrl = retMeta.kaufdaUrl;
-            }
-            if (extractedUuids.length === parsedPages.length) {
-              retMeta.pageUuids = extractedUuids;
-            }
-            if (parsedPages[0]?.largeUrl) {
-              retMeta.coverUrl = parsedPages[0].largeUrl;
-              retMeta.highResCoverUrl = parsedPages[0].ultraHdUrl;
-            }
-            if (data.validFrom) retMeta.validFrom = data.validFrom;
-            if (data.validUntil) retMeta.validUntil = data.validUntil;
-            retMeta.pages = `${parsedPages.length} Seiten`;
-            if (Array.isArray(state.brochures)) {
-              const bIdx = state.brochures.findIndex((x) => x.id === retMeta.id);
-              if (bIdx >= 0) state.brochures[bIdx] = { ...state.brochures[bIdx], ...retMeta };
-              else state.brochures.push({ ...retMeta });
-            }
-            saveOffersToCache();
-            if (state.activeBrochureReader && state.activeBrochureReader.retailerId === retMeta.id) {
-              state.activeBrochureReader.contentId = retMeta.contentId;
-              state.activeBrochureReader.pages = parsedPages;
-              state.activeBrochureReader.loading = false;
-              state.activeBrochureReader.directUrl = getDirectKaufdaBrochureViewerUrl(
-                retMeta,
-                state.activeBrochureReader.pageIndex + 1
-              );
-              renderBrochureReaderModalContent();
-            }
-            return;
-          }
-        }
-      }
-    } catch (_) {}
+  if (alreadyFreshMultiPage) {
+    return;
   }
 
-  // Browser-Direkt-Fallback (u.a. für V-Markt, dm, Rossmann oder wenn Edge Function noch nicht aktualisiert wurde)
+  // Lade alle Einzelseiten der aktuellen KW (Edge Function -> /api -> direkter KaufDA /pages Browser-Abruf)
   try {
-    const updatedViaBrowser = await fetchLiveBrochureForRetailer(retMeta);
-    if (updatedViaBrowser && state.activeBrochureReader && state.activeBrochureReader.retailerId === retMeta.id) {
+    const updated = await fetchLiveBrochureForRetailer(retMeta);
+    if (updated && state.activeBrochureReader && state.activeBrochureReader.retailerId === retMeta.id) {
       const rebuilt = buildVerifiedHighResPagesForRetailer(retMeta);
-      if (rebuilt.length > 0) {
+      if (rebuilt.length >= 2) {
+        const refreshedBadge = formatBrochureValidityBadge(retMeta);
+        if (titleEl) titleEl.textContent = `📖 ${retMeta.label} (${refreshedBadge.shortBadge})`;
         state.activeBrochureReader.contentId = retMeta.contentId;
         state.activeBrochureReader.pages = rebuilt;
+        state.activeBrochureReader.loading = false;
         state.activeBrochureReader.directUrl = getDirectKaufdaBrochureViewerUrl(
           retMeta,
           state.activeBrochureReader.pageIndex + 1
         );
+        saveOffersToCache();
+        renderOffersTab();
+        renderBrochureReaderModalContent();
+        return;
       }
     }
   } catch (_) {}
@@ -10364,6 +10551,74 @@ async function openInteractiveBrochureReader(retailerId, initialPage = 1, event 
   if (state.activeBrochureReader) {
     state.activeBrochureReader.loading = false;
     renderBrochureReaderModalContent();
+  }
+}
+
+async function reloadActiveBrochureReaderLive() {
+  const reader = state.activeBrochureReader;
+  if (!reader || !reader.retailerMeta) return;
+  reader.retailerMeta.pageImageUrls = [];
+  reader.retailerMeta.pageUuids = [];
+  reader.retailerMeta.contentId = '';
+  reader.loading = true;
+  reader.pages = [];
+  renderBrochureReaderModalContent();
+  await openInteractiveBrochureReader(reader.retailerId, (reader.pageIndex || 0) + 1);
+}
+
+function handleBrochurePageImageError(imgEl) {
+  if (!imgEl) return;
+  const reader = state.activeBrochureReader;
+  const idx = reader?.pageIndex || 0;
+  const currentPage = reader?.pages?.[idx];
+  const step = parseInt(imgEl.dataset.errStep || '0', 10);
+
+  if (step === 0 && currentPage) {
+    imgEl.dataset.errStep = '1';
+    const altDirect = currentPage.rawUrl || currentPage.ultraHdUrl || '';
+    if (altDirect && altDirect !== imgEl.src) {
+      imgEl.src = altDirect;
+      return;
+    }
+  }
+
+  if (step <= 1 && currentPage) {
+    imgEl.dataset.errStep = '2';
+    const rawTarget = (currentPage.rawUrl || currentPage.largeUrl || '').replace(/^https?:\/\//i, '');
+    if (rawTarget) {
+      imgEl.src = `https://wsrv.nl/?url=${encodeURIComponent(rawTarget)}&w=1500&output=jpg`;
+      return;
+    }
+  }
+
+  // Verhindere NIEMALS ein kaputtes Bild-Icon: Blende <img> aus und zeige saubere Live-Nachlade- & KaufDA-Karte!
+  imgEl.style.display = 'none';
+  if (reader && !reader.autoRetriedImg) {
+    reader.autoRetriedImg = true;
+    reloadActiveBrochureReaderLive().catch(() => {});
+    return;
+  }
+
+  const stage = document.getElementById('brochureTapStage');
+  if (stage && !stage.querySelector('.brochure-img-fallback-card')) {
+    const extUrl = getDirectKaufdaBrochureViewerUrl(reader?.retailerMeta, idx + 1);
+    const label = reader?.retailerMeta?.label || 'Händler';
+    const card = document.createElement('div');
+    card.className = 'brochure-img-fallback-card';
+    card.style.cssText = 'margin:auto; padding:22px 16px; text-align:center; max-width:310px;';
+    card.onclick = (ev) => ev.stopPropagation();
+    card.innerHTML = `
+      <div style="font-size:30px; margin-bottom:8px;">📖</div>
+      <div style="font-size:14.5px; font-weight:800; color:#f8fafc; margin-bottom:6px;">${escapeHtml(label)} Prospekt (KW ${getIsoCalendarWeek()})</div>
+      <div style="font-size:12px; color:#94a3b8; line-height:1.45; margin-bottom:14px;">
+        Die Bildverbindung (z.B. durch VPN oder Werbeblocker) hat diese Seite blockiert. Lade die aktuellen Seiten neu oder öffne den Blätterkatalog direkt:
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button type="button" class="btn btn-secondary" onclick="reloadActiveBrochureReaderLive()">🔄 Aktuelles Prospekt neu laden</button>
+        <a href="${escapeHtml(extUrl)}" target="_blank" rel="noopener" class="btn btn-primary" style="text-decoration:none;">📖 Direkt im KaufDA-Viewer öffnen ↗</a>
+      </div>
+    `;
+    stage.appendChild(card);
   }
 }
 
@@ -10385,11 +10640,14 @@ function renderBrochureReaderModalContent() {
         <div style="font-size:28px; margin-bottom:6px;">📰</div>
         <div style="font-size:16px; font-weight:800; margin-bottom:6px;">${escapeHtml(reader.retailerMeta.label)} Prospekt (KW ${getIsoCalendarWeek()})</div>
         <div style="font-size:12.5px; color:var(--text-muted); line-height:1.5; margin-bottom:14px;">
-          Aktualisiere einmalig die Supabase Edge Function <code>kaufda-brochure</code>, um alle Einzelseiten von <strong>${escapeHtml(reader.retailerMeta.label)}</strong> automatisch jede Kalenderwoche live in der App durchzublättern – oder öffne das aktuelle Prospekt direkt bei KaufDA:
+          Das aktuelle Wochenprospekt von <strong>${escapeHtml(reader.retailerMeta.label)}</strong> konnte über deine aktuelle Verbindung (z.B. VPN) nicht direkt eingebettet werden. Du kannst es erneut abrufen oder direkt im KaufDA-Blätterkatalog öffnen:
         </div>
-        <a href="${escapeHtml(kaufdaDirect)}" target="_blank" rel="noopener" class="btn btn-primary" style="text-decoration:none;">
-          📖 ${escapeHtml(reader.retailerMeta.label)} Prospekt (KW ${getIsoCalendarWeek()}) bei KaufDA öffnen ↗
-        </a>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <button type="button" class="btn btn-secondary" onclick="reloadActiveBrochureReaderLive()">🔄 Einzelseiten erneut abrufen</button>
+          <a href="${escapeHtml(kaufdaDirect)}" target="_blank" rel="noopener" class="btn btn-primary" style="text-decoration:none;">
+            📖 ${escapeHtml(reader.retailerMeta.label)} Prospekt (KW ${getIsoCalendarWeek()}) bei KaufDA öffnen ↗
+          </a>
+        </div>
       </div>
     `;
     return;
@@ -10533,7 +10791,7 @@ function renderBrochureReaderModalContent() {
           style="${zoomImgStyle}"
           referrerpolicy="no-referrer"
           decoding="async"
-          onerror="if(this.dataset.fallbackTried!=='1'){this.dataset.fallbackTried='1';this.src='${escapeHtml(currentPage.ultraHdUrl || currentPage.fallbackLargeUrl || reader.retailerMeta.highResCoverUrl || reader.retailerMeta.coverUrl)}';}"
+          onerror="handleBrochurePageImageError(this)"
         />
         ${pinsOverlayHtml}
         ${pendingMarkerHtml}
@@ -11069,23 +11327,25 @@ function initSupermarketOffersState() {
   const allBase = typeof getAllAvailableRetailersMeta === 'function' ? getAllAvailableRetailersMeta() : ALL_RETAILERS_META;
   state.brochures = allBase.map((r) => ({ ...r }));
   try {
-    const cachedBrochures = localStorage.getItem('kt_cached_brochures_v45') || localStorage.getItem('kt_cached_brochures_v17');
+    // Bereinige veraltete/defekte 1-Seiten-Caches aus früheren Versionen sofort
+    localStorage.removeItem('kt_cached_brochures_v45');
+    localStorage.removeItem('kt_cached_brochures_v17');
+
+    const cachedBrochures = localStorage.getItem('kt_cached_brochures_v48');
     if (cachedBrochures) {
       const parsedB = JSON.parse(cachedBrochures);
       if (Array.isArray(parsedB) && parsedB.length > 0) {
         state.brochures = allBase.map((base) => {
           const found = parsedB.find((p) => p.id === base.id) || {};
-          // Ignoriere gecachte Prospekte, deren Gültigkeit bereits abgelaufen ist (damit nur aktuelle KW gezeigt wird!)
-          if (found.validUntil && isBrochureDateExpired(found.validUntil)) {
+          const hasValidPages =
+            (Array.isArray(found.pageImageUrls) && found.pageImageUrls.length >= 2) ||
+            (Array.isArray(found.pageUuids) && found.pageUuids.length >= 2);
+
+          // Übernimm gecachte Prospekte NUR, wenn sie aus der aktuellen KW stammen und echte Mehrseiten-Daten haben!
+          if (!hasValidPages || !found.validUntil || isBrochureDateExpired(found.validUntil)) {
             return { ...base };
           }
-          const validCachedCid =
-            found.contentId &&
-            found.contentId !== '25b020c6-6e0a-48ab-858f-5d942fe20981' &&
-            found.contentId !== 'cbb6d32e-7f56-4827-8e8c-f9bebb1016b1'
-              ? found.contentId
-              : base.contentId;
-          const cid = validCachedCid || '';
+          const cid = found.contentId || base.contentId || '';
           const directViewer = cid
             ? `https://www.kaufda.de/contentViewer/static/${cid}?page=1`
             : (base.cityUrl || base.kaufdaUrl || `https://www.kaufda.de/Geschaefte/${encodeURIComponent(base.kaufdaSlug || base.id)}`);
@@ -11097,7 +11357,9 @@ function initSupermarketOffersState() {
             contentId: cid,
             validFrom: found.validFrom || base.validFrom || '',
             validUntil: found.validUntil || base.validUntil || '',
-            pageUuids: Array.isArray(found.pageUuids) && found.pageUuids.length > 0 ? found.pageUuids : base.pageUuids,
+            pageImageUrls: Array.isArray(found.pageImageUrls) && found.pageImageUrls.length >= 2 ? found.pageImageUrls : [],
+            pageUuids: Array.isArray(found.pageUuids) && found.pageUuids.length >= 2 ? found.pageUuids : base.pageUuids,
+            needsCurrentWeekFetch: false,
             kaufdaUrl: directViewer,
             brochureUrl: directViewer
           };
@@ -11138,7 +11400,7 @@ function initSupermarketOffersState() {
   ];
 
   try {
-    const cached = localStorage.getItem('kt_cached_offers_v45') || localStorage.getItem('kt_cached_offers_v17');
+    const cached = localStorage.getItem('kt_cached_offers_v48') || localStorage.getItem('kt_cached_offers_v45');
     if (cached) {
       const parsed = JSON.parse(cached);
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -11160,9 +11422,9 @@ function initSupermarketOffersState() {
 
 function saveOffersToCache() {
   try {
-    localStorage.setItem('kt_cached_offers_v45', JSON.stringify((state.offers || []).slice(0, 110)));
+    localStorage.setItem('kt_cached_offers_v48', JSON.stringify((state.offers || []).slice(0, 110)));
     if (state.brochures) {
-      localStorage.setItem('kt_cached_brochures_v45', JSON.stringify(state.brochures));
+      localStorage.setItem('kt_cached_brochures_v48', JSON.stringify(state.brochures));
     }
   } catch (_) {}
 }
@@ -11368,7 +11630,8 @@ function renderBrochuresCarousel() {
               alt="${escapeHtml(b.brochureTitle)}"
               class="brochure-cover-img"
               loading="lazy"
-              onerror="this.src='https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=400&q=80'"
+              referrerpolicy="no-referrer"
+              onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=400&q=80'"
             />
             <div class="badge-row" style="top:6px; left:6px; right:6px;">
               <span class="retailer-badge retailer-${escapeHtml(b.badgeClass)}">${escapeHtml(b.label)}</span>
@@ -11677,7 +11940,7 @@ function renderOffersTab() {
       sectionsHtml += `
         <div class="section-card" style="padding:11px 12px; border-color:rgba(59,130,246,0.45); background:linear-gradient(135deg, rgba(59,130,246,0.14), rgba(15,23,42,0.96)); display:flex; gap:11px; align-items:center;">
           <div style="flex-shrink:0; cursor:pointer; position:relative;" onclick="openInteractiveBrochureReader('${escapeHtml(rMeta.id)}', 1, event)">
-            <img src="${escapeHtml(rMeta.coverUrl)}" alt="${escapeHtml(rMeta.label)}" style="width:64px; height:84px; object-fit:cover; object-position:top; border-radius:9px; border:1px solid var(--border);" />
+            <img src="${escapeHtml(rMeta.coverUrl)}" alt="${escapeHtml(rMeta.label)}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=400&q=80'" style="width:64px; height:84px; object-fit:cover; object-position:top; border-radius:9px; border:1px solid var(--border);" />
             <span class="offer-zoom-badge">📖</span>
           </div>
           <div style="flex:1; min-width:0;">
@@ -11872,7 +12135,7 @@ async function fetchLiveBrochureForRetailer(b) {
     }
   };
 
-  // 1. Primär: Supabase Edge Function kaufda-brochure (liefert immer die aktuelle KW inkl. aller Einzelseiten für REWE, V-Markt & Co.!)
+  // 1. Primär: Supabase Edge Function kaufda-brochure oder lokales /api/kaufda-brochure
   const endpoints = [];
   if (isSupabaseSyncConfigured()) {
     const sbBase = normalizeSupabaseBaseUrl(state.household.sbUrl);
@@ -11880,66 +12143,62 @@ async function fetchLiveBrochureForRetailer(b) {
       `${sbBase}/functions/v1/kaufda-brochure?retailer=${encodeURIComponent(b.label || b.id)}&retailerId=${encodeURIComponent(b.id)}&kaufdaSlug=${encodeURIComponent(fallbackSlug)}&slug=${encodeURIComponent(b.slug || '')}&cityUrl=${encodeURIComponent(cityUrl)}&meinprospektUrl=${encodeURIComponent(meinprospektUrl)}&contentId=${encodeURIComponent(b.contentId || '')}&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`
     );
   }
-  endpoints.push(
-    `/api/kaufda-brochure?retailerId=${encodeURIComponent(b.id)}&contentId=${encodeURIComponent(b.contentId || '')}&cityUrl=${encodeURIComponent(cityUrl)}&meinprospektUrl=${encodeURIComponent(meinprospektUrl)}&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`
-  );
+  if (!/github\.io$/i.test(window.location.hostname || '')) {
+    endpoints.push(
+      `/api/kaufda-brochure?retailerId=${encodeURIComponent(b.id)}&contentId=${encodeURIComponent(b.contentId || '')}&cityUrl=${encodeURIComponent(cityUrl)}&meinprospektUrl=${encodeURIComponent(meinprospektUrl)}&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`
+    );
+  }
 
   for (const ep of endpoints) {
     try {
-      const res = await fetch(ep);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6500);
+      const res = await fetch(ep, { signal: controller.signal });
+      clearTimeout(timer);
       if (res.ok) {
         const data = await res.json();
         const pubCheck = `${data?.publisherName || ''} ${data?.title || ''}`;
         if (data && data.contentId && doesBrochureMatchRetailer(b.id, pubCheck) && !isBrochureDateExpired(data.validUntil)) {
-          b.contentId = data.contentId;
-          const directViewer = `https://www.kaufda.de/contentViewer/static/${data.contentId}?page=1`;
-          b.kaufdaUrl = directViewer;
-          b.brochureUrl = directViewer;
-          if (data.validFrom) b.validFrom = data.validFrom;
-          if (data.validUntil) b.validUntil = data.validUntil;
-
-          const pagesArr = Array.isArray(data?.pages)
-            ? data.pages
-            : Array.isArray(data?.pages?.contents)
-              ? data.pages.contents
-              : [];
-          if (pagesArr.length > 0) {
-            b.pages = `${pagesArr.length} Seiten`;
-            const extractedUuids = [];
-            pagesArr.forEach((pg, pgIdx) => {
-              const u = selectBestHighResBrochurePageUrl(pg.images || [], '');
-              const m = String(u || '').match(/content-media\.bonial\.biz\/([0-9a-f-]{36})\//i);
-              if (m && m[1]) extractedUuids.push(m[1]);
-              if (pgIdx === 0 && u) {
-                b.coverUrl = upgradeKaufdaPageImageUrl(u, false);
-                b.highResCoverUrl = upgradeKaufdaPageImageUrl(u, true);
-              }
-            });
-            if (extractedUuids.length === pagesArr.length) {
-              b.pageUuids = extractedUuids;
-            }
+          const applied = applyNormalizedPagesToBrochureMeta(b, data);
+          if (applied && applied.length >= 2) {
+            persistUpdatedBrochure();
+            return true;
           }
-          persistUpdatedBrochure();
-          return true;
         }
       }
     } catch (_) {}
   }
 
-  // 2. Mehrstufiger Browser-Fallback via CORS-Proxy & r.jina.ai (entdeckt aktuelle KW contentId + ALLE Einzelseiten für V-Markt, REWE & alle Händler!)
+  // 2. Falls b.contentId bereits gesetzt ist, direkt alle Einzelseiten über /pages abrufen
+  if (b.contentId && !isBrochureDateExpired(b.validUntil)) {
+    const directExisting = await fetchBrochurePagesDirectFromWeb(b.contentId, lat, lng, b.id);
+    if (directExisting) {
+      const applied = applyNormalizedPagesToBrochureMeta(b, directExisting);
+      if (applied && applied.length >= 2) {
+        persistUpdatedBrochure();
+        return true;
+      }
+    }
+  }
+
+  // 3. Mehrstufiger Browser-Discovery-Abruf (KaufDA Standort-Slots + Augsburg-Händlerseite + MeinProspekt)
+  // Entdeckt die frischen contentIds der aktuellen KW und lädt danach alle Seiten über /v1/brochures/<cid>/pages!
+  const candidateIds = [];
   const discoveryUrls = [
+    `https://www.kaufda.de/webapp/api/slots/brochureSearch?query=${encodeURIComponent(b.label || b.id)}&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
     cityUrl,
     meinprospektUrl,
     fallbackSlug ? `https://www.kaufda.de/Geschaefte/${encodeURIComponent(fallbackSlug)}` : ''
-  ].filter(Boolean);
+  ].filter((u, idx, arr) => Boolean(u) && arr.indexOf(u) === idx);
 
   for (const discoveryUrl of discoveryUrls) {
+    if (candidateIds.length >= 14) break;
     try {
       let text = '';
       try {
         text = (await fetchUrlContentWithCorsFallback(discoveryUrl)) || '';
       } catch (_) {}
-      if (!text) {
+      if (!text && !discoveryUrl.includes('/webapp/api/')) {
         const jinaRes = await fetch(`https://r.jina.ai/${discoveryUrl}`, {
           headers: { Accept: 'application/json' }
         });
@@ -11949,56 +12208,32 @@ async function fetchLiveBrochureForRetailer(b) {
         }
       }
       if (!text) continue;
-
-      const cidMatches = [
-        ...text.matchAll(/contentViewer\/static\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi),
-        ...text.matchAll(/"contentId"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/gi),
-        ...text.matchAll(/brochures\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi)
-      ];
-      const coverImgMatch = text.match(/https:\/\/content-media\.bonial\.biz\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/[^\s)"']+/i);
-
-      if (cidMatches.length > 0 || coverImgMatch) {
-        let foundCid = '';
-        if (cidMatches.length > 0 && cidMatches[0][1]) {
-          foundCid = cidMatches[0][1];
-          b.contentId = foundCid;
-          const directViewer = `https://www.kaufda.de/contentViewer/static/${foundCid}?page=1`;
-          b.kaufdaUrl = directViewer;
-          b.brochureUrl = directViewer;
-        }
-        if (coverImgMatch && coverImgMatch[0]) {
-          const baseCover = coverImgMatch[0].split('?')[0];
-          b.coverUrl = `${baseCover}?impolicy=large`;
-          b.highResCoverUrl = `${baseCover}?impolicy=zoomlarge`;
-        }
-        // Lade jetzt zusätzlich direkt im Browser alle Einzelseiten dieses Prospekts!
-        if (foundCid) {
-          const webBrochure = await fetchBrochurePagesDirectFromWeb(foundCid);
-          if (webBrochure && Array.isArray(webBrochure.pages) && webBrochure.pages.length > 0) {
-            const uuids = [];
-            webBrochure.pages.forEach((pg, pgIdx) => {
-              const u = selectBestHighResBrochurePageUrl(pg.images || [], '');
-              const m = String(u || '').match(/content-media\.bonial\.biz\/([0-9a-f-]{36})\//i);
-              if (m && m[1]) uuids.push(m[1]);
-              if (pgIdx === 0 && u) {
-                b.coverUrl = upgradeKaufdaPageImageUrl(u, false);
-                b.highResCoverUrl = upgradeKaufdaPageImageUrl(u, true);
-              }
-            });
-            if (uuids.length > 0) {
-              b.pageUuids = uuids;
-              b.pages = `${uuids.length} Seiten`;
-            }
-            if (webBrochure.validFrom) b.validFrom = webBrochure.validFrom;
-            if (webBrochure.validUntil) b.validUntil = webBrochure.validUntil;
-          } else if (coverImgMatch && coverImgMatch[1] && (!Array.isArray(b.pageUuids) || b.pageUuids.length === 0)) {
-            b.pageUuids = [coverImgMatch[1]];
-          }
-        }
-        persistUpdatedBrochure();
-        return true;
-      }
+      extractCandidateBrochureIdsFromText(text).forEach((cid) => {
+        if (!candidateIds.includes(cid)) candidateIds.push(cid);
+      });
     } catch (_) {}
+  }
+
+  const validBrochures = [];
+  for (const cid of candidateIds.slice(0, 14)) {
+    const webBrochure = await fetchBrochurePagesDirectFromWeb(cid, lat, lng, b.id);
+    if (webBrochure && Array.isArray(webBrochure.pages) && webBrochure.pages.length >= 2) {
+      validBrochures.push(webBrochure);
+      if (validBrochures.length >= 2) break;
+    }
+  }
+
+  if (validBrochures.length > 0) {
+    validBrochures.sort((x, y) => {
+      const ux = x.validUntil ? new Date(x.validUntil).getTime() : 0;
+      const uy = y.validUntil ? new Date(y.validUntil).getTime() : 0;
+      return uy - ux;
+    });
+    const applied = applyNormalizedPagesToBrochureMeta(b, validBrochures[0]);
+    if (applied && applied.length >= 2) {
+      persistUpdatedBrochure();
+      return true;
+    }
   }
 
   return false;
