@@ -4,7 +4,7 @@
 
 const DB_NAME = 'KochTresorDB';
 const DB_VERSION = 1;
-const DATA_SCHEMA_VERSION = '2026-11-28-v49-instant-sw-update';
+const DATA_SCHEMA_VERSION = '2026-11-28-v50-tdz-fix';
 
 function deriveHouseholdSecretFromCode(rawCode) {
   const clean = String(rawCode || 'FAMILIE').trim().toUpperCase();
@@ -21,10 +21,27 @@ function deriveHouseholdSecretFromCode(rawCode) {
   return `kts_${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}_${clean.length}`;
 }
 
+function safeParseLocalJson(key, fallbackVal) {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+    if (!raw) return fallbackVal;
+    const parsed = JSON.parse(raw);
+    return parsed !== null && parsed !== undefined ? parsed : fallbackVal;
+  } catch (_) {
+    return fallbackVal;
+  }
+}
+
 function getOrCreateHouseholdSyncSecret(overrideCode = '') {
+  let currentStateCode = '';
+  try {
+    if (typeof state !== 'undefined' && state && state.household && state.household.code) {
+      currentStateCode = state.household.code;
+    }
+  } catch (_) {}
   const activeCode =
     overrideCode ||
-    (typeof state !== 'undefined' && state?.household?.code) ||
+    currentStateCode ||
     (typeof localStorage !== 'undefined' ? localStorage.getItem('kt_household_code') : '') ||
     'FAMILIE';
   const derived = deriveHouseholdSecretFromCode(activeCode);
@@ -114,8 +131,8 @@ function loadInitialShoppingListFromStorage() {
   return [];
 }
 
-let db = null;
-let state = {
+var db = null;
+var state = {
   recipes: [],
   shoppingList: loadInitialShoppingListFromStorage(),
   weekPlan: {
@@ -127,24 +144,24 @@ let state = {
     syncId: localStorage.getItem('kt_sync_id') || '',
     sbUrl: localStorage.getItem('kt_sb_url') || '',
     sbKey: localStorage.getItem('kt_sb_key') || '',
-    syncSecret: getOrCreateHouseholdSyncSecret(),
+    syncSecret: deriveHouseholdSecretFromCode(localStorage.getItem('kt_household_code') || 'FAMILIE-2026'),
     syncStatus: 'idle',
     lastSyncAt: 0,
     lastSyncedRemoteAt: Number(localStorage.getItem('kt_last_remote_ts') || '0'),
     hasLocalUnsyncedChanges: false,
     lastSyncError: '',
     memberName: localStorage.getItem('kt_member_name') || 'Koch-Chef',
-    members: JSON.parse(localStorage.getItem('kt_members') || '["Koch-Chef", "Partner/in"]'),
+    members: safeParseLocalJson('kt_members', ['Koch-Chef', 'Partner/in']),
     geminiKey: localStorage.getItem('kt_gemini_key') || '',
     backupAiKey: localStorage.getItem('kt_backup_ai_key') || '',
     autoCloudSync: localStorage.getItem('kt_auto_cloud') !== 'false'
   },
-  deletedRecipeIds: JSON.parse(localStorage.getItem('kt_deleted_recipes') || '[]'),
-  deletedShoppingIds: JSON.parse(localStorage.getItem('kt_deleted_shop') || '[]'),
+  deletedRecipeIds: safeParseLocalJson('kt_deleted_recipes', []),
+  deletedShoppingIds: safeParseLocalJson('kt_deleted_shop', []),
   weekPlanUpdatedAt: Number(localStorage.getItem('kt_weekplan_ts') || '0'),
-  weekPlanPortions: JSON.parse(localStorage.getItem('kt_weekplan_portions') || '{}'),
-  aiSelectedDays: JSON.parse(localStorage.getItem('kt_ai_selected_days') || '["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"]'),
-  brochurePins: JSON.parse(localStorage.getItem('kt_brochure_pins_v45') || '{}'),
+  weekPlanPortions: safeParseLocalJson('kt_weekplan_portions', {}),
+  aiSelectedDays: safeParseLocalJson('kt_ai_selected_days', ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag']),
+  brochurePins: safeParseLocalJson('kt_brochure_pins_v45', {}),
   filterCategory: 'Alle',
   searchQuery: '',
   fridgeQuery: '',
@@ -893,7 +910,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       }
     });
     navigator.serviceWorker
-      .register('./sw.js?v=49', { updateViaCache: 'none' })
+      .register('./sw.js?v=50', { updateViaCache: 'none' })
       .then((reg) => {
         reg.update().catch(() => {});
         document.addEventListener('visibilitychange', () => {
@@ -906,7 +923,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   if ('caches' in window) {
     caches.keys().then((keys) => {
-      keys.filter((k) => k !== 'kochtresor-v49').forEach((k) => caches.delete(k));
+      keys.filter((k) => k !== 'kochtresor-v50').forEach((k) => caches.delete(k));
     }).catch(() => {});
   }
 
@@ -7608,7 +7625,7 @@ function renderHouseholdSettings() {
           ${syncHeadline}
         </div>
         <div style="display:flex; align-items:center; gap:5px;">
-          <span class="validity-pill valid-active" style="font-size:10px;">🔒 RLS v49 · ${escapeHtml(state.household.code)}</span>
+          <span class="validity-pill valid-active" style="font-size:10px;">🔒 RLS v50 · ${escapeHtml(state.household.code)}</span>
           <button type="button" class="pill-btn" style="font-size:10px; padding:3px 7px;" onclick="forceHardAppUpdate()" title="Cache leeren & neueste GitHub-Version laden (alle Daten bleiben erhalten)">🔄 Update</button>
         </div>
       </div>
@@ -8907,8 +8924,8 @@ async function downloadStandaloneAppFile() {
   try {
     showToast('📦 Erstelle eigenständige App-Datei zum direkten Download...');
     const [cssRes, jsRes] = await Promise.all([
-      fetch('./styles.css?v=49').then((r) => r.text()).catch(() => ''),
-      fetch('./app.js?v=49').then((r) => r.text()).catch(() => '')
+      fetch('./styles.css?v=50').then((r) => r.text()).catch(() => ''),
+      fetch('./app.js?v=50').then((r) => r.text()).catch(() => '')
     ]);
 
     const currentDoc = document.documentElement.outerHTML;
