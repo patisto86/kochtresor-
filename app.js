@@ -4,7 +4,7 @@
 
 const DB_NAME = 'KochTresorDB';
 const DB_VERSION = 1;
-const DATA_SCHEMA_VERSION = '2026-11-28-v48-brochure-pages-fix';
+const DATA_SCHEMA_VERSION = '2026-11-28-v49-instant-sw-update';
 
 function deriveHouseholdSecretFromCode(rawCode) {
   const clean = String(rawCode || 'FAMILIE').trim().toUpperCase();
@@ -859,13 +859,54 @@ async function ensureDemoOfflineVideo() {
 // ============================================================================
 // 2. App-Start & 1:1 Synchronisation der Starter-/Vorschlagsdaten
 // ============================================================================
+let swReloadTriggered = false;
+
+async function forceHardAppUpdate() {
+  try {
+    showToast('🔄 Lade neueste App-Version von GitHub Pages...');
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.allSettled(regs.map((r) => r.unregister()));
+    }
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.allSettled(keys.map((k) => caches.delete(k)));
+    }
+  } catch (_) {}
+  const baseUrl = window.location.href.split('?')[0].split('#')[0];
+  window.location.replace(`${baseUrl}?v=${Date.now()}${window.location.hash || ''}`);
+}
+
 window.addEventListener('DOMContentLoaded', async () => {
+  const bootParams = new URLSearchParams(window.location.search);
+  if (bootParams.get('reset') === '1') {
+    bootParams.delete('reset');
+    await forceHardAppUpdate();
+    return;
+  }
+
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=48').then((reg) => reg.update()).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!swReloadTriggered) {
+        swReloadTriggered = true;
+        window.location.reload();
+      }
+    });
+    navigator.serviceWorker
+      .register('./sw.js?v=49', { updateViaCache: 'none' })
+      .then((reg) => {
+        reg.update().catch(() => {});
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            reg.update().catch(() => {});
+          }
+        });
+      })
+      .catch(() => {});
   }
   if ('caches' in window) {
     caches.keys().then((keys) => {
-      keys.filter((k) => k !== 'kochtresor-v48').forEach((k) => caches.delete(k));
+      keys.filter((k) => k !== 'kochtresor-v49').forEach((k) => caches.delete(k));
     }).catch(() => {});
   }
 
@@ -3936,8 +3977,9 @@ function isKochTresorSpaFallbackHtml(text) {
 
 async function fetchUrlContentWithCorsFallback(targetUrl) {
   const encoded = encodeURIComponent(targetUrl);
+  const isGithubPages = /github\.io$/i.test(window.location.hostname || '');
   const attempts = [
-    { url: `/api/fetch?url=${encoded}`, type: 'text' },
+    ...(isGithubPages ? [] : [{ url: `/api/fetch?url=${encoded}`, type: 'text' }]),
     { url: `https://api.allorigins.win/get?url=${encoded}`, type: 'allorigins_json' },
     { url: `https://corsproxy.io/?url=${encoded}`, type: 'text' },
     { url: `https://api.codetabs.com/v1/proxy?quest=${encoded}`, type: 'text' },
@@ -3947,7 +3989,7 @@ async function fetchUrlContentWithCorsFallback(targetUrl) {
   for (const attempt of attempts) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 11000);
+      const timer = setTimeout(() => controller.abort(), 5500);
       const res = await fetch(attempt.url, { signal: controller.signal });
       clearTimeout(timer);
       if (!res.ok) continue;
@@ -3955,6 +3997,9 @@ async function fetchUrlContentWithCorsFallback(targetUrl) {
       let text = '';
       if (attempt.type === 'allorigins_json') {
         const json = await res.json();
+        if (json?.status?.http_code && Number(json.status.http_code) >= 400) {
+          continue;
+        }
         text = json?.contents || '';
       } else {
         text = await res.text();
@@ -7562,7 +7607,10 @@ function renderHouseholdSettings() {
         <div style="font-size:12.5px; font-weight:800; color:${state.household.syncStatus === 'error' ? '#fbbf24' : sbReady ? '#6ee7b7' : '#93c5fd'};">
           ${syncHeadline}
         </div>
-        <span class="validity-pill valid-active" style="font-size:10px;">🔒 RLS v48 · ${escapeHtml(state.household.code)}</span>
+        <div style="display:flex; align-items:center; gap:5px;">
+          <span class="validity-pill valid-active" style="font-size:10px;">🔒 RLS v49 · ${escapeHtml(state.household.code)}</span>
+          <button type="button" class="pill-btn" style="font-size:10px; padding:3px 7px;" onclick="forceHardAppUpdate()" title="Cache leeren & neueste GitHub-Version laden (alle Daten bleiben erhalten)">🔄 Update</button>
+        </div>
       </div>
       <div style="font-size:11.5px; color:#cbd5e1; line-height:1.45; margin-bottom:6px;">
         ${
@@ -8859,8 +8907,8 @@ async function downloadStandaloneAppFile() {
   try {
     showToast('📦 Erstelle eigenständige App-Datei zum direkten Download...');
     const [cssRes, jsRes] = await Promise.all([
-      fetch('./styles.css?v=48').then((r) => r.text()).catch(() => ''),
-      fetch('./app.js?v=48').then((r) => r.text()).catch(() => '')
+      fetch('./styles.css?v=49').then((r) => r.text()).catch(() => ''),
+      fetch('./app.js?v=49').then((r) => r.text()).catch(() => '')
     ]);
 
     const currentDoc = document.documentElement.outerHTML;
@@ -10302,6 +10350,20 @@ async function fetchKaufdaViewerJson(targetUrl) {
         fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`).then((r) =>
           r.ok ? r.json() : null
         )
+    },
+    {
+      id: 'jina_text',
+      run: () =>
+        fetch(`https://r.jina.ai/${targetUrl}`, {
+          headers: { Accept: 'text/plain', 'X-Return-Format': 'text' }
+        }).then(async (r) => {
+          if (!r.ok) return null;
+          const txt = (await r.text()).trim();
+          const jsonStart = txt.indexOf('{');
+          const arrStart = txt.indexOf('[');
+          const idx = jsonStart >= 0 && arrStart >= 0 ? Math.min(jsonStart, arrStart) : Math.max(jsonStart, arrStart);
+          return idx >= 0 ? JSON.parse(txt.slice(idx)) : null;
+        })
     }
   ];
 
@@ -12181,36 +12243,55 @@ async function fetchLiveBrochureForRetailer(b) {
     }
   }
 
-  // 3. Mehrstufiger Browser-Discovery-Abruf (KaufDA Standort-Slots + Augsburg-Händlerseite + MeinProspekt)
-  // Entdeckt die frischen contentIds der aktuellen KW und lädt danach alle Seiten über /v1/brochures/<cid>/pages!
+  // 3. Mehrstufiger Browser-Discovery-Abruf (Headless HTML via Jina umgeht KaufDA-WAF & bewahrt __NEXT_DATA__ contentIds!)
   const candidateIds = [];
-  const discoveryUrls = [
-    `https://www.kaufda.de/webapp/api/slots/brochureSearch?query=${encodeURIComponent(b.label || b.id)}&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
+
+  // 3a. Schnellster & zuverlässigster Weg im Browser: Jina Headless HTML auf Händlerseite (bewahrt contentId & contentViewer-Links!)
+  const jinaHtmlUrls = [
     cityUrl,
     meinprospektUrl,
     fallbackSlug ? `https://www.kaufda.de/Geschaefte/${encodeURIComponent(fallbackSlug)}` : ''
   ].filter((u, idx, arr) => Boolean(u) && arr.indexOf(u) === idx);
 
-  for (const discoveryUrl of discoveryUrls) {
-    if (candidateIds.length >= 14) break;
+  for (const jUrl of jinaHtmlUrls) {
+    if (candidateIds.length >= 6) break;
     try {
-      let text = '';
-      try {
-        text = (await fetchUrlContentWithCorsFallback(discoveryUrl)) || '';
-      } catch (_) {}
-      if (!text && !discoveryUrl.includes('/webapp/api/')) {
-        const jinaRes = await fetch(`https://r.jina.ai/${discoveryUrl}`, {
-          headers: { Accept: 'application/json' }
-        });
-        if (jinaRes.ok) {
-          const jinaJson = await jinaRes.json();
-          text = jinaJson?.data?.content || '';
-        }
-      }
-      if (!text) continue;
-      extractCandidateBrochureIdsFromText(text).forEach((cid) => {
-        if (!candidateIds.includes(cid)) candidateIds.push(cid);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6500);
+      const jRes = await fetch(`https://r.jina.ai/${jUrl}`, {
+        headers: { Accept: 'text/plain', 'X-Return-Format': 'html' },
+        signal: controller.signal
       });
+      clearTimeout(timer);
+      if (jRes.ok) {
+        const htmlTxt = await jRes.text();
+        extractCandidateBrochureIdsFromText(htmlTxt).forEach((cid) => {
+          if (!candidateIds.includes(cid)) candidateIds.push(cid);
+        });
+      }
+    } catch (_) {}
+  }
+
+  // 3b. Falls Jina < 2 Kandidaten geliefert hat: zusätzlich KaufDA Slot-API & CORS-Fallback prüfen
+  if (candidateIds.length < 2) {
+    const slotApi = `https://www.kaufda.de/webapp/api/slots/brochureSearch?query=${encodeURIComponent(b.label || b.id)}&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`;
+    try {
+      const slotJson = await fetchKaufdaViewerJson(slotApi);
+      if (slotJson) {
+        extractCandidateBrochureIdsFromText(JSON.stringify(slotJson)).forEach((cid) => {
+          if (!candidateIds.includes(cid)) candidateIds.push(cid);
+        });
+      }
+    } catch (_) {}
+  }
+  if (candidateIds.length < 2 && cityUrl) {
+    try {
+      const proxyHtml = await fetchUrlContentWithCorsFallback(cityUrl);
+      if (proxyHtml) {
+        extractCandidateBrochureIdsFromText(proxyHtml).forEach((cid) => {
+          if (!candidateIds.includes(cid)) candidateIds.push(cid);
+        });
+      }
     } catch (_) {}
   }
 
@@ -12311,11 +12392,16 @@ async function refreshAllLiveBrochures(silent = false) {
 
   try {
     const enabledSet = typeof getEnabledRetailerIds === 'function' ? getEnabledRetailerIds() : null;
-  const allBrochures = typeof getAllMergedBrochuresList === 'function' ? getAllMergedBrochuresList() : (state.brochures || ALL_RETAILERS_META);
-  const brochures = enabledSet ? allBrochures.filter((b) => enabledSet.has(b.id)) : allBrochures;
-    await Promise.allSettled(brochures.map((b) => fetchLiveBrochureForRetailer(b)));
-    saveOffersToCache();
-    renderOffersTab();
+    const allBrochures = typeof getAllMergedBrochuresList === 'function' ? getAllMergedBrochuresList() : (state.brochures || ALL_RETAILERS_META);
+    const brochures = enabledSet ? allBrochures.filter((b) => enabledSet.has(b.id)) : allBrochures;
+
+    // Verarbeite in 3er-Paketen, damit keine Rate-Limits (429) entstehen und Cover sofort sichtbar nachladen
+    for (let i = 0; i < brochures.length; i += 3) {
+      const chunk = brochures.slice(i, i + 3);
+      await Promise.allSettled(chunk.map((b) => fetchLiveBrochureForRetailer(b)));
+      saveOffersToCache();
+      renderOffersTab();
+    }
     if (!silent) {
       showToast('✅ Alle 12 KaufDA Händler-Prospekte erfolgreich aktualisiert!');
     }
