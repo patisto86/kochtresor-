@@ -3,19 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b1120" />
+  <meta id="themeColorMeta" name="theme-color" content="#faf7f2" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="KochTresor" />
   <title>KochTresor – Gemeinsame Rezepte & Koch-App</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=50" />
+  <link rel="stylesheet" href="./styles.css?v=53" />
 </head>
-<body>
+<body class="theme-light">
   <div id="toast" class="toast">Gespeichert!</div>
 
   <div class="app-shell">
-    <!-- Top Smartphone Header (Einzeilig & aufgeräumt) -->
+    <!-- Top Smartphone Header (Einzeilig, freundlich & aufgeräumt) -->
     <header class="app-header">
       <div class="brand">
         <div class="brand-logo">🍲</div>
@@ -24,16 +24,22 @@
           <div class="brand-sub">
             <span id="statusDot" class="status-dot"></span>
             <span id="statusText" class="brand-status-text">Synchronisiert</span>
-            <span style="font-size:10px; color:var(--text-muted); opacity:0.8;">· v50</span>
+            <span style="font-size:10px; color:var(--text-muted); opacity:0.85;">· v53</span>
           </div>
         </div>
       </div>
       <div class="header-actions">
+        <button id="themeToggleBtn" class="pill-btn header-pill-btn" onclick="toggleAppTheme()" title="Tag-/Nacht-Design umschalten (Warm-Creme / Abend-Dunkel)">
+          <span id="themeToggleIcon">🌙</span>
+        </button>
         <button class="pill-btn header-pill-btn" onclick="openKitchenToolsModal()" title="Küchen-Tools, Backform- & Airfryer-Rechner">
-          <span>🧮</span><span>Tools</span>
+          <span>🧮</span>
         </button>
         <button class="pill-btn header-pill-btn" onclick="pullHouseholdCloudState(true)" title="Jetzt synchronisieren">
-          <span>🔄</span><span>Sync</span>
+          <span>🔄</span>
+        </button>
+        <button id="headerHouseholdBtn" class="pill-btn header-pill-btn header-avatar-btn" onclick="switchTab('household')" title="Familien-Konto, Mitbenutzer & Einstellungen öffnen">
+          <span id="headerHouseholdInitials">P·D</span>
         </button>
       </div>
     </header>
@@ -84,34 +90,63 @@
           </button>
         </div>
 
-        <!-- Einklappbare Kühlschrank-Zutaten-Leiste (standardmäßig eingeklappt für maximale Übersicht) -->
-        <div id="fridgeBarContainer" class="fridge-bar" style="display:none; margin-bottom:8px;">
-          <span>🧊</span>
-          <input
-            id="fridgeQueryInput"
-            type="text"
-            placeholder="Was ist im Kühlschrank? (z.B. Kartoffeln, Hack)"
-            oninput="state.fridgeQuery = this.value; renderRecipes()"
-          />
-          <button
-            id="aiFridgeBtn"
-            type="button"
-            class="pill-btn"
-            style="font-size:10.5px; padding:4px 8px; background:rgba(16,185,129,0.2); border-color:rgba(16,185,129,0.5); color:#6ee7b7; white-space:nowrap;"
-            onclick="generateFridgeRecipeWithAI()"
-            title="Aus diesen Zutaten per Groq-KI ein komplettes Rezept erstellen"
-          >
-            ✨ KI-Rezept
+        <!-- Schnell-Aktionsleiste: Gemeinsam Swipen & Kühlschrank-KI -->
+        <div class="home-quick-strip">
+          <button type="button" class="home-quick-pill swipe-accent" onclick="openSwipeVoteModal()">
+            <span>💑</span>
+            <span>Gemeinsam swipen</span>
           </button>
-          <button
-            type="button"
-            class="pill-btn"
-            style="font-size:10px; padding:3px 7px;"
-            onclick="const inp=document.getElementById('fridgeQueryInput'); if(inp){inp.value='';} state.fridgeQuery=''; renderRecipes();"
-            title="Filter zurücksetzen"
-          >
-            ✕
+          <button type="button" class="home-quick-pill" onclick="triggerQuickAddAction('fridge-photo')">
+            <span>📷</span>
+            <span>Kühlschrank-Foto → KI</span>
           </button>
+          <button type="button" class="home-quick-pill" onclick="openQuickAddSheet()">
+            <span>＋</span>
+            <span>Neu / Import</span>
+          </button>
+        </div>
+
+        <!-- Einklappbare Kühlschrank-Zutaten-Leiste (inkl. Kühlschrank-Innenraum-Foto für KI-Rezept!) -->
+        <div id="fridgeBarContainer" class="fridge-bar" style="display:none; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+          <div style="display:flex; align-items:center; gap:6px; width:100%;">
+            <span>🧊</span>
+            <input
+              id="fridgeQueryInput"
+              type="text"
+              style="flex:1; min-width:0;"
+              placeholder="Was ist im Kühlschrank? (oder Foto machen)"
+              oninput="state.fridgeQuery = this.value; renderRecipes()"
+            />
+            <button
+              type="button"
+              class="pill-btn"
+              style="font-size:10px; padding:3px 7px;"
+              onclick="const inp=document.getElementById('fridgeQueryInput'); if(inp){inp.value='';} state.fridgeQuery=''; renderRecipes();"
+              title="Filter zurücksetzen"
+            >
+              ✕
+            </button>
+          </div>
+          <div style="display:flex; gap:6px; width:100%;">
+            <label
+              class="pill-btn"
+              style="flex:1; justify-content:center; font-size:11px; padding:6px 9px; background:rgba(59,130,246,0.2); border-color:rgba(59,130,246,0.5); color:#93c5fd; cursor:pointer; white-space:nowrap;"
+              title="Foto vom Kühlschrank-Inneren aufnehmen oder auswählen – KI erkennt Zutaten & erstellt Rezepte"
+            >
+              📷 Kühlschrank-Foto → KI
+              <input id="fridgePhotoInput" type="file" accept="image/*" style="display:none;" onchange="handleFridgePhotoUpload(event)" />
+            </label>
+            <button
+              id="aiFridgeBtn"
+              type="button"
+              class="pill-btn"
+              style="flex:1; justify-content:center; font-size:11px; padding:6px 9px; background:rgba(16,185,129,0.2); border-color:rgba(16,185,129,0.5); color:#6ee7b7; white-space:nowrap;"
+              onclick="generateFridgeRecipeWithAI()"
+              title="Aus Text-Zutaten per KI ein komplettes Rezept erstellen"
+            >
+              ✨ KI-Rezept aus Text
+            </button>
+          </div>
         </div>
         <div id="aiFridgeResultBox" style="display:none; margin-bottom:8px;"></div>
 
@@ -150,6 +185,10 @@
 
       <!-- TAB 2: ENTDECKEN & IMPORT-ZENTRALE (ÜBERSICHTLICH MIT SUB-NAVIGATION) -->
       <section id="tab-import" class="tab-view">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+          <button type="button" class="pill-btn" onclick="switchTab('recipes')">← Zu Rezepten</button>
+          <span style="font-size:12.5px; font-weight:800; color:var(--text-muted);">＋ Neues Rezept &amp; Online-Suche</span>
+        </div>
         <!-- Kompakte KI-Import Status- & Schnell-Einrichtungsleiste (100% Netlify Drag & Drop kompatibel) -->
         <div id="aiKeyStatusBar" class="location-validity-bar" style="margin-bottom:10px;">
           <button type="button" class="location-pill-btn" onclick="toggleAiKeySetupBox()" title="Google Gemini KI-Key für Universal-Import & Foto-Scanner einrichten">
@@ -442,6 +481,8 @@
           <button class="btn btn-primary" style="margin-bottom:10px; padding:10px 12px; font-size:13px;" onclick="addWholeWeekToShoppingList()">
             🛒 Alle Wochen-Zutaten auf Einkaufsliste setzen
           </button>
+          <div id="weekSavingsTrafficLight"></div>
+          <div id="plannerVotingBox"></div>
           <div id="weekNutritionSummary"></div>
           <div id="weekPlanContainer"></div>
         </div>
@@ -607,13 +648,16 @@
         <div class="section-card" style="padding:11px 12px;">
           <div style="font-size:12px; font-weight:700; margin-bottom:7px; color:var(--primary-light);">🧠 Intelligente Einkaufslisten-Optimierung</div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button id="toggleAisleSortBtn" class="pill-btn" onclick="toggleShoppingAisleSort()" title="Sortiert offene Artikel automatisch nach Supermarkt-Abteilungen (Obst & Gemüse → Backwaren → Kühlregal → Vorrat → TK)">
+              🏪 Laufroute: AN
+            </button>
             <button id="toggleBundleShopBtn" class="pill-btn" onclick="toggleShoppingBundleMode()">
               📦 Gleiche Zutaten bündeln: AN
             </button>
             <button id="togglePantryFilterBtn" class="pill-btn" onclick="togglePantryStaplesFilter()">
               🧂 Haus-Vorrat ausblenden: AUS
             </button>
-            <button id="aiOptimizeShopBtn" class="pill-btn" style="background:rgba(16,185,129,0.18); border-color:rgba(16,185,129,0.45); color:#6ee7b7;" onclick="optimizeShoppingListWithAI()" title="Ähnliche Artikel mit Groq-KI zusammenfassen & nach Supermarkt-Gängen sortieren">
+            <button id="aiOptimizeShopBtn" class="pill-btn" style="background:rgba(16,185,129,0.18); border-color:rgba(16,185,129,0.45); color:#15803d;" onclick="optimizeShoppingListWithAI()" title="Ähnliche Artikel mit Groq-KI zusammenfassen & nach Supermarkt-Gängen sortieren">
               ✨ KI-Aufräumen
             </button>
           </div>
@@ -634,12 +678,14 @@
               🛒＋ Zutaten einfügen
             </button>
           </div>
-          <div class="section-title" style="margin-top:6px;">＋ Einzelne Zutat manuell ergänzen</div>
+          <div class="section-title" style="margin-top:6px;">＋ Einzelne Zutat ergänzen oder per 🎤 Sprache diktieren</div>
           <div class="btn-row">
-            <input id="manualShopName" type="text" class="text-input" placeholder="z.B. Hafermilch" style="flex:2;" onkeydown="if(event.key==='Enter') addManualShopItem()" />
-            <input id="manualShopSpec" type="text" class="text-input" placeholder="2 Liter" style="flex:1;" onkeydown="if(event.key==='Enter') addManualShopItem()" />
-            <button class="btn btn-primary" style="width:auto; padding:0 16px;" onclick="addManualShopItem()">＋</button>
+            <input id="manualShopName" type="text" class="text-input" placeholder="z.B. Milch, Butter, Bananen..." style="flex:2;" onkeydown="if(event.key==='Enter') addManualShopItem()" />
+            <input id="manualShopSpec" type="text" class="text-input" placeholder="Menge" style="flex:1; min-width:68px;" onkeydown="if(event.key==='Enter') addManualShopItem()" />
+            <button id="shopVoiceBtn" type="button" class="btn btn-secondary" style="width:auto; padding:0 12px;" onclick="startShoppingVoiceDictation()" title="Spracheingabe: z.B. 'Milch, zwei Packungen Butter und Bananen'">🎤</button>
+            <button class="btn btn-primary" style="width:auto; padding:0 15px;" onclick="addManualShopItem()">＋</button>
           </div>
+          <div id="shopVoiceStatusHint" style="display:none; font-size:11.5px; font-weight:700; color:var(--primary); margin-top:6px;"></div>
         </div>
 
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin:10px 4px;">
@@ -666,8 +712,30 @@
         </div>
       </section>
 
-      <!-- TAB 6: HAUSHALTS-KONTO, MITBENUTZER & INSTALLATIONS-HILFE -->
+        <!-- TAB 6: HAUSHALTS-KONTO, PUSH-BENACHRICHTIGUNGEN & MITBENUTZER -->
       <section id="tab-household" class="tab-view">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+          <button type="button" class="pill-btn" onclick="switchTab('recipes')">← Zu Rezepten</button>
+          <span style="font-size:12.5px; font-weight:800; color:var(--text-muted);">👨‍👩‍👧‍👦 Familien-Konto &amp; Schutz</span>
+        </div>
+
+        <div id="supabaseSecurityQuickFixCard" class="section-card" style="border-color:rgba(224,90,30,0.45);">
+          <div class="section-title">🛡️ Supabase-Sicherheitswarnung (`rls_disabled_in_public`) beheben</div>
+          <div class="section-desc">
+            Supabase aktiviert Datenbank-Schutzregeln (RLS) erst, wenn das SQL-Skript <strong>einmalig im Supabase SQL-Editor ausgeführt</strong> wird. Unser neues <strong>v53-Rundum-Skript</strong> schließt automatisch <strong>alle Tabellen</strong> in deinem Projekt <code>esnaqpuqdgbgkmagfpky</code> (alle Rezepte &amp; VPN-Sync bleiben 100 % erhalten!):
+          </div>
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            <button type="button" class="btn btn-primary" onclick="copySupabaseSecuritySqlAndOpen()">
+              📋 1. Sicherheits-SQL kopieren &amp; Supabase SQL-Editor öffnen ↗
+            </button>
+            <a href="https://supabase.com/dashboard/project/esnaqpuqdgbgkmagfpky/advisors/security" target="_blank" rel="noopener" class="btn btn-secondary" style="text-decoration:none; font-size:12.5px; padding:10px 12px;">
+              ✅ 2. Danach im Supabase Security Advisor prüfen (0 Warnungen) ↗
+            </a>
+          </div>
+        </div>
+
+        <div id="householdNotificationsCard" class="section-card" style="border-color:rgba(59,130,246,0.45);"></div>
+
         <div class="section-card">
           <div class="section-title">👨‍👩‍👧‍👦 Gemeinsames Haushalts-Konto & Sync</div>
           <div class="section-desc">
@@ -742,15 +810,16 @@
       </section>
     </main>
 
-    <!-- Bottom Smartphone Navigation (6 Tabs) -->
+    <!-- Floating Quick-Add Action Button (FAB) -->
+    <button id="fabQuickAddBtn" class="fab-quick-add" onclick="openQuickAddSheet()" title="Neues Rezept, Link, Kühlschrank-Foto oder Eigenes Gericht hinzufügen" aria-label="Schnell hinzufügen">
+      <span>＋</span>
+    </button>
+
+    <!-- Bottom Smartphone Navigation (4 großzügige, übersichtliche Haupt-Tabs) -->
     <nav class="bottom-nav">
       <button class="nav-item active" data-tab="recipes" onclick="switchTab('recipes')">
-        <span class="nav-icon">📖</span>
-        <span>Sammlung</span>
-      </button>
-      <button class="nav-item" data-tab="import" onclick="switchTab('import')">
-        <span class="nav-icon">🔎</span>
-        <span>Suche/Neu</span>
+        <span class="nav-icon">🍲</span>
+        <span>Rezepte</span>
       </button>
       <button class="nav-item" data-tab="planner" onclick="switchTab('planner')">
         <span class="nav-icon">📅</span>
@@ -759,18 +828,67 @@
       <button class="nav-item" data-tab="offers" onclick="switchTab('offers')">
         <span class="nav-icon">🏷️</span>
         <span>Angebote</span>
-        <span id="offersMatchBadge" class="nav-badge" style="display:none; background:#10b981;">0</span>
+        <span id="offersMatchBadge" class="nav-badge" style="display:none; background:var(--accent);">0</span>
       </button>
       <button class="nav-item" data-tab="shopping" onclick="switchTab('shopping')">
         <span class="nav-icon">🛒</span>
-        <span>Bring!</span>
+        <span>Einkauf</span>
         <span id="shopBadge" class="nav-badge" style="display:none;">0</span>
       </button>
-      <button class="nav-item" data-tab="household" onclick="switchTab('household')">
-        <span class="nav-icon">👥</span>
-        <span>Haushalt</span>
-      </button>
     </nav>
+
+    <!-- BOTTOM SHEET: SCHNELL HINZUFÜGEN (＋ BUTTON) -->
+    <div id="quickAddSheetModal" class="quick-add-backdrop" onclick="if(event.target===this) closeQuickAddSheet()">
+      <div class="quick-add-sheet">
+        <div class="quick-add-handle"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+          <span style="font-size:15.5px; font-weight:800;">＋ Was möchtest du tun?</span>
+          <button type="button" class="pill-btn" onclick="closeQuickAddSheet()">✕</button>
+        </div>
+        <div class="quick-add-grid">
+          <button type="button" class="quick-add-tile" onclick="triggerQuickAddAction('web')">
+            <span class="qa-icon">🌐</span>
+            <span class="qa-title">Link &amp; Online-Suche</span>
+            <span class="qa-sub">Chefkoch, Blogs, Web</span>
+          </button>
+          <button type="button" class="quick-add-tile" onclick="triggerQuickAddAction('fridge-photo')">
+            <span class="qa-icon">📷</span>
+            <span class="qa-title">Kühlschrank-Foto</span>
+            <span class="qa-sub">KI erstellt Rezept</span>
+          </button>
+          <button type="button" class="quick-add-tile" onclick="triggerQuickAddAction('cookbook-photo')">
+            <span class="qa-icon">📖</span>
+            <span class="qa-title">Kochbuch scannen</span>
+            <span class="qa-sub">Foto / Screenshot OCR</span>
+          </button>
+          <button type="button" class="quick-add-tile" onclick="triggerQuickAddAction('social')">
+            <span class="qa-icon">📱</span>
+            <span class="qa-title">Instagram / Video</span>
+            <span class="qa-sub">Reels &amp; TikTok sichern</span>
+          </button>
+          <button type="button" class="quick-add-tile" onclick="triggerQuickAddAction('manual')">
+            <span class="qa-icon">✍️</span>
+            <span class="qa-title">Eigenes Rezept</span>
+            <span class="qa-sub">Familienrezept tippen</span>
+          </button>
+          <button type="button" class="quick-add-tile qa-highlight" onclick="triggerQuickAddAction('swipe')">
+            <span class="qa-icon">💑</span>
+            <span class="qa-title">Gemeinsam swipen</span>
+            <span class="qa-sub">Abendessen-Abstimmung</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL 7: VOLLBILD SWIPE-ABSTIMMUNG („TINDER FÜRS ABENDESSEN“) -->
+    <div id="swipeVoteModal" class="modal-overlay" style="z-index:58;">
+      <div class="modal-header">
+        <button class="pill-btn" onclick="closeSwipeVoteModal()">← Fertig</button>
+        <span style="font-weight:800; font-size:14px;">💑 Gemeinsam swipen</span>
+        <button class="pill-btn" style="font-size:11px;" onclick="applyVotedRecipesToWeekPlan(); closeSwipeVoteModal();">📅 In Plan</button>
+      </div>
+      <div id="swipeVoteBody" class="modal-body swipe-modal-body"></div>
+    </div>
 
     <!-- MODAL 1: REZEPT-DETAILANSICHT -->
     <div id="detailModal" class="modal-overlay">
@@ -939,10 +1057,10 @@
           KaufDA ↗
         </a>
       </div>
-      <div id="brochureReaderBody" class="modal-body" style="display:flex; flex-direction:column; align-items:center; gap:10px;"></div>
+      <div id="brochureReaderBody" class="modal-body" style="display:flex; flex-direction:column; align-items:stretch; gap:10px;"></div>
     </div>
   </div>
 
-  <script src="./app.js?v=50"></script>
+  <script src="./app.js?v=53"></script>
 </body>
 </html>
