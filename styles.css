@@ -1338,6 +1338,18 @@ body.netlify-hosted .app-content {
   width: 185%;
 }
 
+.lightbox-img-container.zoomed-ultra {
+  cursor: zoom-out;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.lightbox-img-container.zoomed-ultra img {
+  max-width: none;
+  max-height: none;
+  width: 265%;
+}
+
 .member-remove-btn {
   background: rgba(239, 68, 68, 0.24);
   border: 1px solid rgba(239, 68, 68, 0.5);
@@ -1753,14 +1765,14 @@ body.netlify-hosted .app-content {
 }
 
 .brochure-stage-wrap.zoomed-1 {
-  width: 135%;
+  width: 160%;
   height: auto;
   display: block;
   margin: 0 auto;
 }
 
 .brochure-stage-wrap.zoomed-2 {
-  width: 175%;
+  width: 240%;
   height: auto;
   display: block;
   margin: 0 auto;
@@ -2667,6 +2679,353 @@ body.theme-light [style*="color:#fca5a5"],
 body.theme-light [style*="color:#f87171"] {
   color: #dc2626 !important;
 }
+
+/* ============================================================================
+   v54: WOCHENTAGS-ABSTIMMUNG, MENGEN-STEPPER IM EINKAUF & FARBLICH ABGEGRENZTE
+        ALTERNATIVE GEWÜRZE / GESCHMACKS-UPGRADES
+   ============================================================================ */
+
+/* Wochentags-Chips in Familien-Abstimmung & Swipe */
+.vote-day-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.vote-day-chip {
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  border-radius: 7px;
+  padding: 3px 7px;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.vote-day-chip:active {
+  transform: scale(0.93);
+}
+
+.vote-day-chip.my-day {
+  background: rgba(224, 90, 30, 0.18);
+  border-color: var(--primary);
+  color: var(--primary-light);
+}
+
+.vote-day-chip.partner-day {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(59, 130, 246, 0.5);
+  color: #2563eb;
+}
+
+.vote-day-chip.agreed-day {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(21, 128, 61, 0.35);
+}
+
+/* Mengen-Stepper im Reiter Einkauf & Prospekt */
+.shop-qty-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.shop-qty-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+}
+
+.shop-qty-btn:active {
+  background: var(--primary);
+  color: #fff;
+}
+
+.shop-qty-val {
+  min-width: 44px;
+  max-width: 82px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px dashed rgba(224, 90, 30, 0.45);
+  background: rgba(224, 90, 30, 0.08);
+  color: var(--primary-light);
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+/* Farblich klar abgegrenzte Sektion für Alternative Gewürze & Geschmacks-Upgrades */
+.alt-spices-card {
+  margin: -6px 0 16px;
+  padding: 12px 13px;
+  border-radius: 15px;
+  border: 1.5px dashed rgba(147, 51, 234, 0.52);
+  background: linear-gradient(135deg, rgba(147, 51, 234, 0.11), rgba(217, 119, 6, 0.09));
+}
+
+body.theme-light .alt-spices-card {
+  border: 1.5px dashed rgba(126, 34, 206, 0.48);
+  background: linear-gradient(135deg, #faf5ff, #fffbeb);
+  box-shadow: 0 3px 12px rgba(126, 34, 206, 0.07);
+}
+
+.alt-spices-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.alt-spices-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #c084fc;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+body.theme-light .alt-spices-title {
+  color: #7e22ce;
+}
+
+.alt-spices-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(147, 51, 234, 0.2);
+  color: #e9d5ff;
+  border: 1px solid rgba(147, 51, 234, 0.42);
+}
+
+body.theme-light .alt-spices-badge {
+  background: #f3e8ff;
+  color: #6b21a8;
+  border-color: rgba(126, 34, 206, 0.3);
+}
+
+.alt-spice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  margin-top: 6px;
+  border-radius: 11px;
+  background: rgba(147, 51, 234, 0.1);
+  border-left: 3.5px solid #a855f7;
+}
+
+body.theme-light .alt-spice-row {
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(147, 51, 234, 0.2);
+  border-left: 3.5px solid #9333ea;
+}
+
+.alt-spice-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #e9d5ff;
+}
+
+body.theme-light .alt-spice-name {
+  color: #581c87;
+}
+
+.alt-spice-reason {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+/* ============================================================================
+   v55: EIGENE UPDATE-CHRONIK SEITE & HEADER-VERSIONS-PILL MIT NEU-PUNKT
+   ============================================================================ */
+
+.version-changelog-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(224, 90, 30, 0.14);
+  border: 1px solid rgba(224, 90, 30, 0.38);
+  color: var(--primary-light);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.version-changelog-pill:active {
+  transform: scale(0.93);
+}
+
+.version-changelog-pill.has-unread {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(224, 90, 30, 0.35);
+}
+
+.version-unread-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fde047;
+  box-shadow: 0 0 6px #fde047;
+  flex-shrink: 0;
+}
+
+.update-release-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 13px 14px;
+  margin-bottom: 12px;
+  position: relative;
+}
+
+.update-release-card.latest-release {
+  border: 1.5px solid rgba(224, 90, 30, 0.55);
+  box-shadow: 0 6px 20px rgba(224, 90, 30, 0.1);
+}
+
+.update-release-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+}
+
+.update-ver-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.update-release-card.latest-release .update-ver-pill {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+
+.update-date-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.update-release-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  margin-bottom: 8px;
+  color: var(--text);
+}
+
+.update-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.update-item-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 11px;
+  background: var(--bg-elevated);
+  font-size: 12px;
+  line-height: 1.42;
+}
+
+body.theme-light .update-item-row {
+  background: #f8f3ec;
+}
+
+.update-type-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.update-type-tag.cat-feature {
+  background: rgba(21, 128, 61, 0.16);
+  color: #15803d;
+}
+
+body.theme-dark .update-type-tag.cat-feature {
+  color: #6ee7b7;
+}
+
+.update-type-tag.cat-design {
+  background: rgba(147, 51, 234, 0.16);
+  color: #7e22ce;
+}
+
+body.theme-dark .update-type-tag.cat-design {
+  color: #d8b4fe;
+}
+
+.update-type-tag.cat-fix {
+  background: rgba(224, 90, 30, 0.16);
+  color: #c2410c;
+}
+
+body.theme-dark .update-type-tag.cat-fix {
+  color: #fdba74;
+}
+
+.update-type-tag.cat-security {
+  background: rgba(37, 99, 235, 0.16);
+  color: #1d4ed8;
+}
+
+body.theme-dark .update-type-tag.cat-security {
+  color: #93c5fd;
+}
+
+
 
 
 

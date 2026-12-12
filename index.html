@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="KochTresor" />
   <title>KochTresor – Gemeinsame Rezepte & Koch-App</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=53" />
+  <link rel="stylesheet" href="./styles.css?v=55" />
 </head>
 <body class="theme-light">
   <div id="toast" class="toast">Gespeichert!</div>
@@ -24,7 +24,10 @@
           <div class="brand-sub">
             <span id="statusDot" class="status-dot"></span>
             <span id="statusText" class="brand-status-text">Synchronisiert</span>
-            <span style="font-size:10px; color:var(--text-muted); opacity:0.85;">· v53</span>
+            <button id="headerVersionBtn" type="button" class="version-changelog-pill" onclick="openAppUpdatesPage()" title="Alle App-Updates &amp; Neuerungen auf einer Seite nachlesen">
+              <span id="headerVersionUnreadDot" class="version-unread-dot" style="display:none;"></span>
+              <span id="headerVersionText">📋 v55</span>
+            </button>
           </div>
         </div>
       </div>
@@ -716,20 +719,20 @@
       <section id="tab-household" class="tab-view">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
           <button type="button" class="pill-btn" onclick="switchTab('recipes')">← Zu Rezepten</button>
-          <span style="font-size:12.5px; font-weight:800; color:var(--text-muted);">👨‍👩‍👧‍👦 Familien-Konto &amp; Schutz</span>
+          <button type="button" class="pill-btn" style="border-color:rgba(224,90,30,0.45); color:var(--primary-light); font-weight:800;" onclick="openAppUpdatesPage()">📋 Alle App-Updates (v55) →</button>
         </div>
 
         <div id="supabaseSecurityQuickFixCard" class="section-card" style="border-color:rgba(224,90,30,0.45);">
-          <div class="section-title">🛡️ Supabase-Sicherheitswarnung (`rls_disabled_in_public`) beheben</div>
+          <div class="section-title">🛡️ Supabase-Warnungen (`SECURITY DEFINER` &amp; `RLS`) auf 0 setzen</div>
           <div class="section-desc">
-            Supabase aktiviert Datenbank-Schutzregeln (RLS) erst, wenn das SQL-Skript <strong>einmalig im Supabase SQL-Editor ausgeführt</strong> wird. Unser neues <strong>v53-Rundum-Skript</strong> schließt automatisch <strong>alle Tabellen</strong> in deinem Projekt <code>esnaqpuqdgbgkmagfpky</code> (alle Rezepte &amp; VPN-Sync bleiben 100 % erhalten!):
+            Unser neues <strong>v54-Sicherheits-Skript</strong> stellt die Sync-Funktionen auf <code>SECURITY INVOKER</code> mit transaktionsgebundener RLS-Policy um – damit verschwinden im Supabase Security Advisor <strong>auch alle 4 verbleibenden orangenen Warnungen</strong> (<strong>0 Errors · 0 Warnings · 0 Suggestions</strong>):
           </div>
           <div style="display:flex; flex-direction:column; gap:7px;">
             <button type="button" class="btn btn-primary" onclick="copySupabaseSecuritySqlAndOpen()">
-              📋 1. Sicherheits-SQL kopieren &amp; Supabase SQL-Editor öffnen ↗
+              📋 1. Neues v54-Sicherheits-SQL kopieren &amp; SQL-Editor öffnen ↗
             </button>
             <a href="https://supabase.com/dashboard/project/esnaqpuqdgbgkmagfpky/advisors/security" target="_blank" rel="noopener" class="btn btn-secondary" style="text-decoration:none; font-size:12.5px; padding:10px 12px;">
-              ✅ 2. Danach im Supabase Security Advisor prüfen (0 Warnungen) ↗
+              ✅ 2. Danach im Security Advisor auf „Refresh“ klicken (0 Warnings) ↗
             </a>
           </div>
         </div>
@@ -808,6 +811,44 @@
           </div>
         </div>
       </section>
+
+      <!-- TAB 7: EIGENE UPDATE-SEITE (ALLE NEUERUNGEN & VERSIONEN GESAMMELT ZUM NACHLESEN) -->
+      <section id="tab-updates" class="tab-view">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+          <button type="button" class="pill-btn" onclick="switchTab('recipes')">← Zurück</button>
+          <span style="font-size:13px; font-weight:800; color:var(--primary-light);">📋 Update-Chronik &amp; Neuerungen</span>
+          <button type="button" class="pill-btn" style="font-size:11px;" onclick="forceHardAppUpdate()" title="Neueste Version live von GitHub laden">🔄 Prüfen</button>
+        </div>
+
+        <div class="section-card" style="border-color:rgba(224,90,30,0.42);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+            <div class="section-title" style="margin-bottom:0;">🆕 Was ist neu in KochTresor?</div>
+            <span id="updatesCurrentVersionBadge" class="validity-pill valid-active">Aktuell: v55</span>
+          </div>
+          <div class="section-desc" style="margin-bottom:9px;">
+            Hier findest du <strong>alle App-Updates, neuen Funktionen, Design-Anpassungen und Fehlerbehebungen</strong> dauerhaft gesammelt auf einer eigenen Seite zum Nachlesen.
+          </div>
+          <div class="search-box" style="margin-bottom:8px;">
+            <span class="search-icon">🔍</span>
+            <input
+              id="updatesSearchInput"
+              type="text"
+              class="search-input"
+              placeholder="Updates durchsuchen (z.B. Bring, Prospekt, Push, Gewürze, Swipe)..."
+              oninput="renderAppUpdatesPage()"
+            />
+          </div>
+          <div id="updatesCategoryChips" class="chip-row" style="margin-bottom:0;">
+            <button type="button" class="chip active" data-ucat="all" onclick="setAppUpdatesCategoryFilter('all')">📋 Alle</button>
+            <button type="button" class="chip" data-ucat="feature" onclick="setAppUpdatesCategoryFilter('feature')">✨ Funktionen</button>
+            <button type="button" class="chip" data-ucat="design" onclick="setAppUpdatesCategoryFilter('design')">🎨 Design</button>
+            <button type="button" class="chip" data-ucat="fix" onclick="setAppUpdatesCategoryFilter('fix')">🛠️ Behoben</button>
+            <button type="button" class="chip" data-ucat="security" onclick="setAppUpdatesCategoryFilter('security')">🛡️ Sicherheit</button>
+          </div>
+        </div>
+
+        <div id="appUpdatesTimelineContainer"></div>
+      </section>
     </main>
 
     <!-- Floating Quick-Add Action Button (FAB) -->
@@ -877,6 +918,9 @@
             <span class="qa-sub">Abendessen-Abstimmung</span>
           </button>
         </div>
+        <button type="button" class="btn btn-secondary" style="margin-top:10px; padding:10px 12px; font-size:12.5px;" onclick="closeQuickAddSheet(); openAppUpdatesPage();">
+          📋 Was ist neu? Alle App-Updates zum Nachlesen →
+        </button>
       </div>
     </div>
 
@@ -1061,6 +1105,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=53"></script>
+  <script src="./app.js?v=55"></script>
 </body>
 </html>

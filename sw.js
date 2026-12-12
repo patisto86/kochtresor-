@@ -1,9 +1,9 @@
-const CACHE_NAME = 'kochtresor-v53';
+const CACHE_NAME = 'kochtresor-v55';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=53',
-  './app.js?v=53',
+  './styles.css?v=55',
+  './app.js?v=55',
   './manifest.json',
   './icon.svg'
 ];
@@ -100,8 +100,8 @@ async function checkSupabaseHouseholdEventsInBackground() {
       if (!ev || !ev.id || seenSet.has(ev.id)) continue;
       seenSet.add(ev.id);
       updatedSeen = true;
-      // Eigene Aktionen auf demselben Gerät nicht erneut als Push melden
-      if ((cfg.deviceId && ev.deviceId === cfg.deviceId) || (cfg.memberName && ev.actor === cfg.memberName)) {
+      // Nur eigene Aktionen auf exakt demselben physischen Gerät überspringen (niemals nach Namen filtern, falls zwei Handys denselben Namen nutzen!)
+      if (cfg.deviceId && ev.deviceId && ev.deviceId === cfg.deviceId) {
         continue;
       }
       // Nur frische Ereignisse der letzten 48 Stunden anzeigen
@@ -109,11 +109,10 @@ async function checkSupabaseHouseholdEventsInBackground() {
 
       await self.registration.showNotification(ev.title || '🍲 KochTresor Haushalt', {
         body: ev.body || 'Neues Rezept oder neue Abstimmung im Haushalt!',
-        icon: './icon.svg',
-        badge: './icon.svg',
         tag: ev.id,
-        renotify: false,
-        vibrate: [180, 80, 180],
+        renotify: true,
+        silent: false,
+        vibrate: [240, 100, 240, 100, 240],
         data: {
           recipeId: ev.recipeId || '',
           targetTab: ev.targetTab || 'recipes'
@@ -175,10 +174,10 @@ self.addEventListener('push', (event) => {
         }
         await self.registration.showNotification(payload.title || '🍲 KochTresor Haushalt', {
           body: payload.body || 'Es gibt Neuigkeiten in eurem Familien-Kochbuch!',
-          icon: './icon.svg',
-          badge: './icon.svg',
           tag: payload.id || 'kt-push-' + Date.now(),
-          vibrate: [200, 90, 200],
+          renotify: true,
+          silent: false,
+          vibrate: [240, 100, 240, 100, 240],
           data: {
             recipeId: payload.recipeId || '',
             targetTab: payload.targetTab || 'recipes'

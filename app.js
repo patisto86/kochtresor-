@@ -4,7 +4,7 @@
 
 const DB_NAME = 'KochTresorDB';
 const DB_VERSION = 1;
-const DATA_SCHEMA_VERSION = '2026-12-12-v53-friendly-design-swipe-aisle-voice';
+const DATA_SCHEMA_VERSION = '2026-12-12-v55-in-app-updates-changelog-page';
 const KT_VAPID_PUBLIC_KEY =
   'BDhJnK_INua7NYLBsl4xVbw4-3L-QaG2_wI7srG79DpIhq5n1z4lh0gloY6jiszYHeRYHjSdJC6adVukMmN39Ws';
 
@@ -945,7 +945,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       }
     });
     navigator.serviceWorker
-      .register('./sw.js?v=53', { updateViaCache: 'none' })
+      .register('./sw.js?v=55', { updateViaCache: 'none' })
       .then((reg) => {
         reg.update().catch(() => {});
         registerBackgroundPeriodicSync(reg);
@@ -959,7 +959,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   if ('caches' in window) {
     caches.keys().then((keys) => {
-      keys.filter((k) => k !== 'kochtresor-v53').forEach((k) => caches.delete(k));
+      keys.filter((k) => k !== 'kochtresor-v55').forEach((k) => caches.delete(k));
     }).catch(() => {});
   }
 
@@ -1545,7 +1545,11 @@ function switchTab(tabId, fromBackNavigation = false) {
   if (hhHeaderBtn) hhHeaderBtn.classList.toggle('active', tabId === 'household');
 
   const fabBtn = document.getElementById('fabQuickAddBtn');
-  if (fabBtn) fabBtn.classList.toggle('hidden-fab', tabId === 'import' || tabId === 'household');
+  if (fabBtn) fabBtn.classList.toggle('hidden-fab', tabId === 'import' || tabId === 'household' || tabId === 'updates');
+
+  if (tabId === 'updates' && typeof markAppUpdatesReadAndRender === 'function') {
+    markAppUpdatesReadAndRender();
+  }
 
   if (!fromBackNavigation && state.activeTab !== tabId) {
     if (!Array.isArray(state.tabHistory)) state.tabHistory = ['recipes'];
@@ -1570,6 +1574,8 @@ function renderAll() {
   renderHouseholdSettings();
   renderAiKeyStatusBar();
   setImportSubTab(state.importSubTab || 'web', true);
+  if (typeof updateHeaderVersionBadge === 'function') updateHeaderVersionBadge();
+  if (typeof renderAppUpdatesPage === 'function') renderAppUpdatesPage();
 }
 
 function setRecipeViewMode(mode) {
@@ -2094,10 +2100,14 @@ function renderRecipes() {
           </div>
         `;
 
+        const dishCardImg = isGenericPlaceholderDishImg(r.imageUrl)
+          ? getFallbackDishImageForTitle(r.title, r.category, r.ingredients)
+          : (r.imageUrl || getFallbackDishImageForTitle(r.title, r.category, r.ingredients));
+
         return `
           <article class="recipe-card" onclick="openRecipeDetail('${r.id}')">
             <div class="recipe-media">
-              <img src="${r.imageUrl || fallbackRecipeImg}" alt="${escapeHtml(r.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${fallbackRecipeImg}';" />
+              <img src="${escapeHtml(dishCardImg)}" alt="${escapeHtml(r.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="handleRecipeImgError(this, '${escapeHtml(r.title)}', '${escapeHtml(r.category || '')}')" />
               <div class="badge-row">
                 <span class="badge ${r.hasOfflineVideo ? 'video-badge' : ''}">
                   ${r.hasOfflineVideo ? '▶ Video' : `⏱ ${r.prepTime || 20} Min`}
@@ -2421,13 +2431,21 @@ async function renderRecipeDetailModal(r) {
         (si) => !si.checked && normalizeIngredientBaseKey(si.name) === normalizeIngredientBaseKey(ing.name)
       );
 
+      const isAltSpiceItem = Boolean(ing.isAltSpice || /geschmacks-upgrade|gewürz-tipp/i.test(String(ing.group || '')));
+      const spiceRowStyle = isAltSpiceItem
+        ? 'cursor:pointer; align-items:center; background:rgba(147,51,234,0.09); border-left:3.5px solid #9333ea; padding-left:8px; border-radius:8px;'
+        : 'cursor:pointer; align-items:center;';
+      const spiceTagBadge = isAltSpiceItem
+        ? `<span class="alt-spices-badge" style="margin-left:6px;">🌿 Gewürz-Upgrade</span>`
+        : '';
+
       return `
         ${groupHtml}
-        <li class="ing-item ${isChecked ? 'checked-ing' : ''}" onclick="toggleIngredientCheck('${r.id}', ${ingIdx})" style="cursor:pointer; align-items:center;">
+        <li class="ing-item ${isChecked ? 'checked-ing' : ''}" onclick="toggleIngredientCheck('${r.id}', ${ingIdx})" style="${spiceRowStyle}">
           <div style="display:flex; align-items:center; flex:1; min-width:0;">
             <span class="ing-check-box">${isChecked ? '✓' : ''}</span>
             <div style="flex:1; min-width:0;">
-              <span>${escapeHtml(ing.name)}</span>
+              <span>${escapeHtml(ing.name)}${spiceTagBadge}</span>
               ${offerInlineBadge}
             </div>
           </div>
@@ -2461,11 +2479,12 @@ async function renderRecipeDetailModal(r) {
     .join('');
 
   const lastCookedBadge = formatLastCookedBadge(r.lastCookedAt);
-  const fallbackHeroImg = 'https://images.unsplash.com/photo-1495521821757-a1efb6729352?auto=format&fit=crop&w=800&q=80';
+  const fallbackHeroImg = getFallbackDishImageForTitle(r.title, r.category, r.ingredients);
+  const activeHeroImg = isGenericPlaceholderDishImg(r.imageUrl) ? fallbackHeroImg : (r.imageUrl || fallbackHeroImg);
 
   container.innerHTML = `
-    <div style="border-radius:16px; overflow:hidden; height:175px; margin-bottom:12px; position:relative; cursor:zoom-in;" onclick="openCustomImageLightbox('${escapeHtml(r.imageUrl || fallbackHeroImg)}', '${escapeHtml(r.title)}', '${escapeHtml(r.sourceUrl || '')}')">
-      <img src="${r.imageUrl || fallbackHeroImg}" alt="${escapeHtml(r.title)}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${fallbackHeroImg}';" style="width:100%; height:100%; object-fit:cover;" />
+    <div style="border-radius:16px; overflow:hidden; height:180px; margin-bottom:12px; position:relative; cursor:zoom-in;" onclick="openCustomImageLightbox('${escapeHtml(activeHeroImg)}', '${escapeHtml(r.title)}', '${escapeHtml(r.sourceUrl || '')}')">
+      <img src="${escapeHtml(activeHeroImg)}" alt="${escapeHtml(r.title)}" referrerpolicy="no-referrer" onerror="handleRecipeImgError(this, '${escapeHtml(r.title)}', '${escapeHtml(r.category || '')}')" style="width:100%; height:100%; object-fit:cover;" />
       <div class="badge-row">
         <span class="badge">⏱ ${r.prepTime || 20} Min</span>
         <span class="badge offline-ready">🔍 Bild groß · ✓ 1:1 Original</span>
@@ -2557,6 +2576,7 @@ async function renderRecipeDetailModal(r) {
       </div>
     </div>
     <ul class="ing-list">${ingredientsHtml}</ul>
+    ${renderAlternativeSpicesCardHtml(r)}
     <div class="btn-row" style="margin-bottom:14px;">
       <button type="button" class="btn btn-primary" onclick="addRecipeToShoppingList('${r.id}', event)">
         🛒 Alle ${(r.ingredients || []).length} Zutaten zur Einkaufsliste hinzufügen
@@ -3168,6 +3188,7 @@ function getProcessedShoppingList(options = {}) {
         recipes: new Set(item.recipeTitle ? [item.recipeTitle] : []),
         imageUrl: item.imageUrl || '',
         price: item.price || '',
+        quantity: item.quantity || '',
         checked: item.checked
       });
     } else {
@@ -3197,6 +3218,7 @@ function getProcessedShoppingList(options = {}) {
       id: g.id,
       sourceIds: g.sourceIds,
       name: g.name,
+      quantity: g.sourceIds.length === 1 ? (g.quantity || '') : '',
       spec: finalSpec || 'nach Bedarf',
       recipeTitle: Array.from(g.recipes).join(', ') || 'Manuell',
       imageUrl: g.imageUrl || '',
@@ -3530,6 +3552,8 @@ function renderShoppingList() {
       ? `<span class="tag-mini" style="background:rgba(16,185,129,0.22); color:#6ee7b7; font-weight:800; margin-left:5px;">${escapeHtml(item.price)}</span>`
       : '';
 
+    const qtyDisplay = typeof getCleanShopItemQtyLabel === 'function' ? getCleanShopItemQtyLabel(item) : (item.spec || '1×');
+
     return `
       <div class="shop-item ${item.checked ? 'checked' : ''}" style="${matchedOffer || item.price ? 'border-color:rgba(16,185,129,0.45);' : ''}">
         <div class="shop-left" onclick="toggleShopItemGroup(${idsJson})">
@@ -3541,7 +3565,12 @@ function renderShoppingList() {
             ${offerHint}
           </div>
         </div>
-        <button class="pill-btn" onclick="deleteShopItemGroup(${idsJson})">✕</button>
+        <div class="shop-qty-controls" onclick="event.stopPropagation();">
+          <button type="button" class="shop-qty-btn" onclick="adjustShopItemQuantity(${idsJson}, -1, event)" title="Menge verringern">−</button>
+          <button type="button" class="shop-qty-val" onclick="editShopItemQuantityPrompt(${idsJson}, event)" title="Menge antippen zum freien Bearbeiten">${escapeHtml(qtyDisplay)}</button>
+          <button type="button" class="shop-qty-btn" onclick="adjustShopItemQuantity(${idsJson}, 1, event)" title="Menge erhöhen">＋</button>
+          <button type="button" class="pill-btn" style="padding:5px 8px;" onclick="deleteShopItemGroup(${idsJson})" title="Löschen">✕</button>
+        </div>
       </div>
     `;
   };
@@ -3708,35 +3737,66 @@ function exportRecipeToBring(recipeId) {
   const r = findRecipeById(recipeId);
   if (!r) return;
   const basePortions = Number(r.portions) || 4;
-  const targetPortions = state.activeScalePortions || basePortions;
-  // Übermittle garantiert 100 % ALLER enthaltenen Rezept-Zutaten (inkl. Gewürzen & Zutaten ohne Zahl)
+  const targetPortions = state.activeRecipeId === r.id ? state.activeScalePortions : basePortions;
   const items = (r.ingredients || []).map((ing) => {
-    const formattedSpec = formatIngredientAmountAndUnit(ing, basePortions, targetPortions);
+    const spec = formatIngredientAmountAndUnit(ing, basePortions, targetPortions);
     return {
       name: ing.name,
-      spec: formattedSpec || '',
-      group: ing.group || ''
+      spec: spec || 'nach Bedarf',
+      imageUrl: r.imageUrl || ''
     };
   });
-  openBringTransferModal(r.title, items, r.sourceUrl, basePortions, targetPortions);
+  openBringTransferModal(r.title, items, r.sourceUrl, basePortions, targetPortions, false, r.id, r.imageUrl || '');
 }
 
-function exportShoppingListToBring() {
+async function exportShoppingListToBring() {
   // Wichtig: includeAllPantry: true stellt sicher, dass wirklich ALLE enthaltenen offenen Zutaten an Bring! übermittelt werden!
   const allOpenItems = getProcessedShoppingList({ includeAllPantry: true }).filter((i) => !i.checked);
   if (allOpenItems.length === 0) {
     showToast('Keine offenen Zutaten auf der Einkaufsliste');
     return;
   }
-  openBringTransferModal('KochTresor Einkaufsliste', allOpenItems, '', 4, 4, true);
+  // Vor der Übergabe Cloud-Stand pushen & Edge-Server prüfen, damit Bring! alle aktuellen Artikel & ausgeschnittenen Prospekt-Bilder sieht!
+  if (isSupabaseSyncConfigured()) {
+    try {
+      await Promise.allSettled([
+        pushHouseholdCloudState(),
+        probeHouseholdPushEdgeStatus()
+      ]);
+    } catch (_) {}
+  }
+  const firstImg = allOpenItems.find((i) => i.imageUrl)?.imageUrl || '';
+  openBringTransferModal('KochTresor Einkaufsliste', allOpenItems, '', 4, 4, true, '', firstImg);
+}
+
+function formatCleanItemLineForBring(item) {
+  const rawName = String(item?.name || '').trim();
+  if (!rawName) return '';
+  const retMatch = rawName.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+  const pureName = retMatch ? retMatch[1].trim() : rawName;
+  const retTag = retMatch ? retMatch[2].trim() : '';
+
+  const qty = String(item?.quantity || '').trim();
+  let rawSpec = String(item?.spec || '').trim();
+  // Entferne reine Prospekt-Metadaten vorne, damit Bring! Menge & Produktbild sauber zuordnet
+  rawSpec = rawSpec
+    .replace(/·?\s*Angebot:\s*[\d,.]+\s*€?/gi, '')
+    .replace(/·?\s*Prospekt\s*S\.\d+/gi, '')
+    .replace(/·?\s*S\.\d+\b/gi, '')
+    .replace(/^·+|·+$/g, '')
+    .trim();
+
+  const leadQty = qty || (rawSpec && rawSpec !== 'nach Bedarf' ? rawSpec : '1');
+  const priceStr = item?.price ? String(item.price).trim() : '';
+  const metaParts = [retTag, priceStr].filter(Boolean);
+  // Verhindere doppelte Preisangabe, falls sie schon im Namen steckt
+  const metaSuffix = metaParts.length > 0 ? ` (${metaParts.join(' · ')})` : '';
+  return `${leadQty} ${pureName}${metaSuffix}`.trim();
 }
 
 function encodeBringRecipePayloadBase64(title, servings, items) {
   try {
-    const ingStrings = (items || []).map((i) => {
-      const s = (i.spec && i.spec !== 'nach Bedarf') ? i.spec.trim() : '';
-      return s ? `${s} ${i.name}`.trim() : i.name.trim();
-    });
+    const ingStrings = (items || []).map(formatCleanItemLineForBring).filter(Boolean);
     const jsonStr = JSON.stringify({
       title: title || 'KochTresor Rezept',
       servings: String(servings || 4),
@@ -3756,25 +3816,35 @@ function closeBringModal() {
   if (modal) modal.classList.remove('open');
 }
 
-function buildSupabaseBringRecipeUrl(title, servings, items) {
-  if (!isSupabaseSyncConfigured()) return '';
+function buildSupabaseBringRecipeUrl(title, servings, items, recipeId = '', coverImg = '') {
+  if (!isSupabaseSyncConfigured() || !state.edgePushDeployed) return '';
   const baseUrl = normalizeSupabaseBaseUrl(state.household.sbUrl);
   if (!baseUrl) return '';
+  const code = (state.household?.code || 'FAMILIE').trim().toUpperCase();
+  const secret = getOrCreateHouseholdSyncSecret(code);
   const params = new URLSearchParams();
+  params.set('bring', '1');
+  params.set('code', code);
+  params.set('secret', secret);
   params.set('t', String(title || 'KochTresor Einkaufsliste').slice(0, 80));
   params.set('q', String(servings || 4));
-  (items || []).slice(0, 45).forEach((i) => {
-    const cleanSpec = i.spec ? String(i.spec).trim() : '';
-    const line = cleanSpec && cleanSpec !== 'nach Bedarf' ? `${cleanSpec} ${i.name}`.trim() : String(i.name || '').trim();
-    if (line) params.append('i', line.slice(0, 120));
-  });
-  return `${baseUrl}/functions/v1/bring-recipe?${params.toString()}`;
+  if (recipeId) params.set('rec', recipeId);
+  if (coverImg && /^https?:\/\//i.test(coverImg)) params.set('img', coverImg);
+  // Fallback-Parameter für direkte Ad-hoc-Listen
+  if (!code || !secret) {
+    (items || []).slice(0, 60).forEach((i) => {
+      const line = formatCleanItemLineForBring(i);
+      if (line) params.append('i', line.slice(0, 140));
+    });
+  }
+  return `${baseUrl}/functions/v1/household-push?${params.toString()}`;
 }
 
 async function removeTransferredShoppingItemsAfterBring() {
   if (!state.pendingBringClearSourceIds || state.pendingBringClearSourceIds.length === 0) return;
   const idsToRemove = [...state.pendingBringClearSourceIds];
   const removeSet = new Set(idsToRemove);
+  state._lastBringClearedBackup = (state.shoppingList || []).filter((i) => removeSet.has(i.id));
   recordDeletedShoppingIds(idsToRemove);
   state.shoppingList = (state.shoppingList || []).filter((i) => !removeSet.has(i.id));
   state.pendingBringClearSourceIds = [];
@@ -3782,16 +3852,13 @@ async function removeTransferredShoppingItemsAfterBring() {
   renderShoppingList();
   renderOffersTab();
   closeBringModal();
-  showToast('🛒 Alle Zutaten an Bring! übergeben & aus der Einkaufsliste entfernt!');
+  showToast('🛒 Alle Artikel + Bilder an Bring! übergeben & Einkaufsliste geleert!');
 }
 
-function openBringTransferModal(title, items, sourceUrl, baseQuantity, requestedQuantity, clearCartOnTransfer = false) {
+function openBringTransferModal(title, items, sourceUrl, baseQuantity, requestedQuantity, clearCartOnTransfer = false, recipeId = '', coverImg = '') {
   const modal = document.getElementById('bringModal');
   const body = document.getElementById('bringModalBody');
-  const allLinesArr = (items || []).map((i) => {
-    const cleanSpec = i.spec ? String(i.spec).trim() : '';
-    return cleanSpec && cleanSpec !== 'nach Bedarf' ? `${cleanSpec} ${i.name}` : i.name;
-  });
+  const allLinesArr = (items || []).map(formatCleanItemLineForBring).filter(Boolean);
   const plainLines = allLinesArr.join('\n');
   state.lastBringTransferItems = items || [];
   state.bringClipboardText = plainLines;
@@ -3799,13 +3866,13 @@ function openBringTransferModal(title, items, sourceUrl, baseQuantity, requested
     ? (state.shoppingList || []).filter((i) => !i.checked).map((i) => i.id)
     : [];
 
-  // 1) Supabase Edge Function liefert echtes Schema.org Recipe JSON-LD -> Bring! App importiert ALLE Zutaten direkt!
-  const sbBringSchemaUrl = buildSupabaseBringRecipeUrl(title, requestedQuantity, items);
+  // 1) Verifizierte Supabase household-push?bring=1 Brücke (überträgt ALLE Artikel, Mengen, Preise & echte JPEG-Bilder!)
+  const sbBringSchemaUrl = buildSupabaseBringRecipeUrl(title, requestedQuantity, items, recipeId, coverImg);
   const bringSupabaseDeeplink = sbBringSchemaUrl
     ? `https://api.getbring.com/rest/bringrecipes/deeplink?url=${encodeURIComponent(sbBringSchemaUrl)}&source=web&baseQuantity=${requestedQuantity}&requestedQuantity=${requestedQuantity}`
     : '';
 
-  // 2) Echte Original-Rezept-Webseite (nicht Instagram/Facebook/TikTok)
+  // 2) Echte Original-Rezept-Webseite (inkl. Original-Rezeptbild von der Homepage!)
   const isBringSupportedWebUrl =
     Boolean(sourceUrl && /^https?:\/\//i.test(sourceUrl)) &&
     !/instagram\.com|facebook\.com|fb\.watch|tiktok\.com/i.test(sourceUrl);
@@ -3814,53 +3881,67 @@ function openBringTransferModal(title, items, sourceUrl, baseQuantity, requested
     : '';
 
   const primaryDeeplink = bringSupabaseDeeplink || bringDirectSourceUrl;
-  const clearAttr = clearCartOnTransfer ? `onclick="setTimeout(() => removeTransferredShoppingItemsAfterBring(), 450)"` : '';
+  const clearAttr = clearCartOnTransfer ? `onclick="setTimeout(() => removeTransferredShoppingItemsAfterBring(), 1100)"` : '';
+  const imagesCount = (items || []).filter((it) => Boolean(it.imageUrl)).length;
 
   body.innerHTML = `
     <div class="section-card" style="background:rgba(0,133,111,0.15); border-color:rgba(0,133,111,0.4);">
-      <div class="section-title" style="color:#34d399;">🛒 Bring! App Übergabe (Alle ${items.length} Zutaten)</div>
+      <div class="section-title" style="color:#34d399;">🛒 Bring! App Übergabe (${items.length} Artikel${imagesCount > 0 ? ` · ${imagesCount} Bilder` : ''})</div>
       <div class="section-desc">
         ${
           primaryDeeplink
-            ? `Öffnet die <strong>Bring! Smartphone-App</strong> mit allen <strong>${items.length} Zutaten</strong>${clearCartOnTransfer ? ' und leert danach automatisch deine Einkaufsliste' : ''}:`
-            : `Verbinde einmalig <strong>Supabase</strong> im Tab „Haushalt“ (mit der Edge Function <code>bring-recipe</code>), um jede Einkaufsliste &amp; jedes Rezept direkt in die Bring! App zu senden.`
+            ? `Überträgt alle <strong>${items.length} Artikel inkl. Mengenangaben &amp; Produkt-/Gerichtsbildern</strong> direkt in die <strong>Bring! App</strong>${clearCartOnTransfer ? ' und leert danach deine Einkaufsliste' : ''}:`
+            : `Damit Bring! beliebige Einkaufslisten <strong>inkl. ausgeschnittener Prospekt-Bilder</strong> per 1-Klick importieren kann, aktiviere einmalig die kombinierte Supabase-Funktion <code>household-push</code> (oder teile Liste + Bilder direkt übers Handy-Menü):`
         }
       </div>
-      <div style="display:flex; flex-direction:column; gap:10px;">
+      <div style="display:flex; flex-direction:column; gap:9px;">
         ${
           primaryDeeplink
             ? `<a href="${primaryDeeplink}" target="_blank" rel="noopener noreferrer" class="btn btn-bring" style="text-decoration:none;" ${clearAttr}>
-                 📲 1. Alle ${items.length} Zutaten an Bring! senden${clearCartOnTransfer ? ' &amp; Liste leeren' : ''} ↗
+                 📲 1. Alle ${items.length} Artikel + Bilder an Bring! senden${clearCartOnTransfer ? ' &amp; Liste leeren' : ''} ↗
                </a>`
-            : ''
+            : `<button type="button" class="btn btn-bring" onclick="shareShoppingListWithImagesToBring(${clearCartOnTransfer ? 'true' : 'false'})">
+                 📲 1. Artikel + Bilder ans Handy-Teilen-Menü (Bring!) übergeben
+               </button>
+               <button type="button" class="btn btn-secondary" style="font-size:12px;" onclick="copySupabaseEdgePushCodeAndOpen()">
+                 ⚡ Einmalig 1-Klick Bring!-Bild- &amp; Push-Server in Supabase aktivieren ↗
+               </button>`
         }
         ${
           bringDirectSourceUrl && bringSupabaseDeeplink
             ? `<a href="${bringDirectSourceUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="text-decoration:none;" ${clearAttr}>
-                 🔗 2. Original-Webseite an Bring! senden ↗
+                 🔗 2. Original-Webseite inkl. Titelbild an Bring! senden ↗
                </a>`
             : ''
         }
+        ${
+          primaryDeeplink
+            ? `<button type="button" class="btn btn-secondary" onclick="shareShoppingListWithImagesToBring(false)">
+                 🖼️ Zusätzlich mit Artikelbildern teilen (Bring! / WhatsApp)
+               </button>`
+            : ''
+        }
         <button class="btn btn-primary" onclick="copyBringList(${JSON.stringify(plainLines).replace(/"/g, '&quot;')}); ${clearCartOnTransfer ? 'removeTransferredShoppingItemsAfterBring();' : ''}">
-          📋 Alle ${items.length} Zutaten kopieren${clearCartOnTransfer ? ' &amp; Einkaufsliste leeren' : ''}
+          📋 Alle ${items.length} Artikel sauber formatiert kopieren${clearCartOnTransfer ? ' &amp; Liste leeren' : ''}
         </button>
       </div>
     </div>
 
     <div class="section-card">
-      <div class="section-title">✅ Alle ${items.length} Zutaten (${requestedQuantity} Portionen):</div>
+      <div class="section-title">✅ Vorschau für Bring! (${items.length} Artikel):</div>
       <ul class="ing-list" style="margin:6px 0 10px;">
         ${(items || [])
           .map(
             (it, idx) => `
-          <li class="ing-item" style="padding:7px 0; font-size:13px;">
-            <span><strong>${idx + 1}.</strong> ${escapeHtml(it.name)}</span>
-            <span class="ing-amount">${escapeHtml(it.spec || 'nach Bedarf')}</span>
+          <li class="ing-item" style="padding:7px 0; font-size:13px; align-items:center;">
+            <span style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+              ${it.imageUrl ? `<img src="${escapeHtml(it.imageUrl)}" alt="" referrerpolicy="no-referrer" style="width:34px; height:34px; border-radius:7px; object-fit:cover; background:#fff; flex-shrink:0;" onerror="this.style.display='none'" />` : ''}
+              <span style="overflow:hidden; text-overflow:ellipsis;"><strong>${idx + 1}.</strong> ${escapeHtml(formatCleanItemLineForBring(it))}</span>
+            </span>
           </li>`
           )
           .join('')}
       </ul>
-      <pre style="font-size:12px; color:#cbd5e1; background:rgba(15,23,42,0.7); padding:10px; border-radius:10px; white-space:pre-wrap; line-height:1.5; font-family:inherit;">${escapeHtml(plainLines)}</pre>
     </div>
   `;
   if (!modal.classList.contains('open')) {
@@ -6255,17 +6336,23 @@ async function importSocialVideoRecipe() {
     } catch (_) {}
   }
 
+  const socialTitle = socialParsed.title || (platform === 'instagram' ? 'Instagram Reel Rezept' : 'Facebook Video Rezept');
+  const socialCat = socialParsed.category || detectRecipeCategory(socialTitle, socialParsed.ingredients || [], []);
+  const hasAuthenticSocialImg = Boolean(socialParsed.imageUrl && !isGenericPlaceholderDishImg(socialParsed.imageUrl));
+
   const recipeObj = {
     id: newId,
-    title: socialParsed.title || (platform === 'instagram' ? 'Instagram Reel Rezept' : 'Facebook Video Rezept'),
-    category: socialParsed.category || detectRecipeCategory(socialParsed.title || '', socialParsed.ingredients || [], []),
+    title: socialTitle,
+    category: socialCat,
     prepTime: socialParsed.prepTime || 20,
     portions: socialParsed.portions || 4,
     rating: 5,
     author: socialParsed.author || state.household.memberName,
     sourceType: socialParsed.sourceType || platform,
     sourceUrl: url || socialParsed.sourceUrl,
-    imageUrl: socialParsed.imageUrl || 'https://images.unsplash.com/photo-1556910103-1c02745aae4d?auto=format&fit=crop&w=900&q=80',
+    imageUrl: hasAuthenticSocialImg
+      ? socialParsed.imageUrl
+      : getFallbackDishImageForTitle(socialTitle, socialCat, socialParsed.ingredients || []),
     hasOfflineVideo,
     tags: socialParsed.tags || [platform === 'instagram' ? 'Instagram' : 'Facebook', 'Video-Rezept'],
     nutrition: socialParsed.nutrition || null,
@@ -6274,6 +6361,9 @@ async function importSocialVideoRecipe() {
     steps: socialParsed.steps || [],
     updatedAt: Date.now()
   };
+  if (!hasAuthenticSocialImg) {
+    resolveExternalDishImageAsync(recipeObj).catch(() => {});
+  }
 
   const existingIdx = state.recipes.findIndex(
     (r) => r.sourceUrl && url && normalizeUrlForRecipeMatch(r.sourceUrl) === normalizeUrlForRecipeMatch(url)
@@ -6782,6 +6872,11 @@ async function saveImportedRecipe(partial) {
       )
     : -1;
 
+  const hasAuthenticImg = Boolean(
+    partial.imageUrl &&
+    (String(partial.imageUrl).startsWith('data:image/') || !isGenericPlaceholderDishImg(partial.imageUrl))
+  );
+
   const newRecipe = {
     id: existingIdx >= 0 ? state.recipes[existingIdx].id : 'rec-' + Date.now(),
     title: partial.title || 'Neues Rezept',
@@ -6793,7 +6888,9 @@ async function saveImportedRecipe(partial) {
     author: partial.author || state.household.memberName,
     sourceType: partial.sourceType || 'web',
     sourceUrl: partial.sourceUrl || '',
-    imageUrl: partial.imageUrl || 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
+    imageUrl: hasAuthenticImg
+      ? partial.imageUrl
+      : getFallbackDishImageForTitle(partial.title || '', autoCat, partial.ingredients || []),
     hasOfflineVideo: Boolean(partial.hasOfflineVideo),
     tags: partial.tags || ['Eigenes Rezept'],
     nutrition: partial.nutrition || null,
@@ -6802,6 +6899,9 @@ async function saveImportedRecipe(partial) {
     steps: partial.steps || [],
     updatedAt: Date.now()
   };
+  if (!hasAuthenticImg) {
+    resolveExternalDishImageAsync(newRecipe).catch(() => {});
+  }
 
   if (existingIdx >= 0) {
     state.recipes[existingIdx] = newRecipe;
@@ -7313,22 +7413,44 @@ function parseNumericMacro(str) {
   return m ? parseFloat(m[1].replace(',', '.')) : 0;
 }
 
+const ALL_WEEKDAYS_ORDER = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+
 function getRecipeVoteSummary(recipeId) {
   const entry = state.recipeVotes && state.recipeVotes[recipeId];
   const memberVotes = entry && entry.memberVotes && typeof entry.memberVotes === 'object' ? entry.memberVotes : {};
   const myName = String(state.household?.memberName || 'Koch-Chef').trim();
   const upNames = [];
   const downNames = [];
+  const dayVotesMap = {};
   let myVote = '';
+  let myProposedDay = '';
 
   Object.entries(memberVotes).forEach(([member, info]) => {
     const dir = typeof info === 'string' ? info : info?.dir;
+    const propDay = typeof info === 'object' && info?.proposedDay ? String(info.proposedDay) : '';
     if (dir === 'up') {
       upNames.push(member);
-      if (member === myName) myVote = 'up';
+      if (member === myName) {
+        myVote = 'up';
+        myProposedDay = propDay;
+      }
+      if (propDay && ALL_WEEKDAYS_ORDER.includes(propDay)) {
+        if (!dayVotesMap[propDay]) dayVotesMap[propDay] = [];
+        dayVotesMap[propDay].push(member);
+      }
     } else if (dir === 'down') {
       downNames.push(member);
       if (member === myName) myVote = 'down';
+    }
+  });
+
+  let topProposedDay = '';
+  let topProposedDayVoters = [];
+  ALL_WEEKDAYS_ORDER.forEach((d) => {
+    const voters = dayVotesMap[d] || [];
+    if (voters.length > topProposedDayVoters.length) {
+      topProposedDay = d;
+      topProposedDayVoters = voters;
     }
   });
 
@@ -7338,8 +7460,31 @@ function getRecipeVoteSummary(recipeId) {
     upCount: upNames.length,
     downCount: downNames.length,
     myVote,
+    myProposedDay,
+    dayVotesMap,
+    topProposedDay,
+    topProposedDayVoters,
+    isDayAgreed: topProposedDayVoters.length >= 2,
     isMatch: upNames.length >= 2 && downNames.length === 0
   };
+}
+
+function renderVoteWeekdayChipsHtml(recipeId, summary, compact = false) {
+  const safeId = escapeHtml(recipeId);
+  const shortMap = { Montag: 'Mo', Dienstag: 'Di', Mittwoch: 'Mi', Donnerstag: 'Do', Freitag: 'Fr', Samstag: 'Sa', Sonntag: 'So' };
+  return `
+    <div class="vote-day-chip-row" onclick="event.stopPropagation();">
+      <span style="font-size:10px; font-weight:700; color:var(--text-muted); margin-right:2px;">📅 Tag:</span>
+      ${ALL_WEEKDAYS_ORDER.map((day) => {
+        const voters = summary.dayVotesMap?.[day] || [];
+        const isMine = summary.myProposedDay === day;
+        const isAgreed = voters.length >= 2;
+        const cls = isAgreed ? 'agreed-day' : isMine ? 'my-day' : voters.length > 0 ? 'partner-day' : '';
+        const titleTxt = voters.length > 0 ? `${day}: vorgeschlagen von ${voters.join(', ')}` : `${day} vorschlagen`;
+        return `<button type="button" class="vote-day-chip ${cls}" style="${compact ? 'padding:2px 6px; font-size:10px;' : ''}" onclick="proposeDayForVotedRecipe('${safeId}', '${day}', event)" title="${escapeHtml(titleTxt)}">${shortMap[day]}${voters.length > 0 ? `·${voters.length}` : ''}</button>`;
+      }).join('')}
+    </div>
+  `;
 }
 
 function renderRecipeVoteButtonsHtml(recipeId, compact = true) {
@@ -7359,27 +7504,30 @@ function renderRecipeVoteButtonsHtml(recipeId, compact = true) {
   }
 
   return `
-    <div class="section-card" style="padding:9px 12px; margin-bottom:10px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; border-color:${v.isMatch ? 'rgba(16,185,129,0.55)' : 'var(--border)'}; background:${v.isMatch ? 'rgba(16,185,129,0.11)' : 'rgba(15,23,42,0.75)'};">
-      <div style="font-size:12px;">
-        <div style="font-weight:800; color:${v.isMatch ? '#6ee7b7' : '#e2e8f0'};">
-          ${v.isMatch ? '🎉 Familien-Match! Beide haben Lust darauf' : '🗳️ Familien-Abstimmung (Worauf habt ihr Lust?)'}
+    <div class="section-card" style="padding:10px 12px; margin-bottom:10px; display:flex; flex-direction:column; gap:8px; border-color:${v.isMatch ? 'rgba(16,185,129,0.55)' : 'var(--border)'}; background:${v.isMatch ? 'rgba(16,185,129,0.11)' : 'rgba(15,23,42,0.75)'};">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+        <div style="font-size:12px;">
+          <div style="font-weight:800; color:${v.isMatch ? '#6ee7b7' : '#e2e8f0'};">
+            ${v.isMatch ? '🎉 Familien-Match! Beide haben Lust darauf' : '🗳️ Familien-Abstimmung &amp; Wunschtag'}
+          </div>
+          <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
+            ${
+              v.upNames.length > 0 || v.downNames.length > 0
+                ? `${v.upNames.length > 0 ? `<span style="color:#6ee7b7;">👍 ${escapeHtml(v.upNames.join(', '))}</span>` : ''}${v.upNames.length > 0 && v.downNames.length > 0 ? ' · ' : ''}${v.downNames.length > 0 ? `<span style="color:#fca5a5;">👎 ${escapeHtml(v.downNames.join(', '))}</span>` : ''}${v.topProposedDay ? ` · <span style="color:#93c5fd;">📅 ${escapeHtml(v.topProposedDay)} (${escapeHtml(v.topProposedDayVoters.join(', '))})</span>` : ''}`
+                : 'Tippe 👍 oder 👎 und schlage direkt einen Wochentag vor'
+            }
+          </div>
         </div>
-        <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
-          ${
-            v.upNames.length > 0 || v.downNames.length > 0
-              ? `${v.upNames.length > 0 ? `<span style="color:#6ee7b7;">👍 ${escapeHtml(v.upNames.join(', '))}</span>` : ''}${v.upNames.length > 0 && v.downNames.length > 0 ? ' · ' : ''}${v.downNames.length > 0 ? `<span style="color:#fca5a5;">👎 ${escapeHtml(v.downNames.join(', '))}</span>` : ''}`
-              : 'Tippe 👍 oder 👎 – synchron auf allen Handys im Haushalt'
-          }
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="vote-pill-btn ${v.myVote === 'up' ? 'voted-up' : ''}" style="font-size:12.5px; padding:6px 11px;" onclick="voteOnRecipe('${safeId}', 'up', event)">
+            👍 Lust drauf${v.upCount > 0 ? ` (${v.upCount})` : ''}
+          </button>
+          <button type="button" class="vote-pill-btn ${v.myVote === 'down' ? 'voted-down' : ''}" style="font-size:12.5px; padding:6px 11px;" onclick="voteOnRecipe('${safeId}', 'down', event)">
+            👎 Eher nicht${v.downCount > 0 ? ` (${v.downCount})` : ''}
+          </button>
         </div>
       </div>
-      <div style="display:flex; gap:6px;">
-        <button type="button" class="vote-pill-btn ${v.myVote === 'up' ? 'voted-up' : ''}" style="font-size:12.5px; padding:6px 11px;" onclick="voteOnRecipe('${safeId}', 'up', event)">
-          👍 Lust drauf${v.upCount > 0 ? ` (${v.upCount})` : ''}
-        </button>
-        <button type="button" class="vote-pill-btn ${v.myVote === 'down' ? 'voted-down' : ''}" style="font-size:12.5px; padding:6px 11px;" onclick="voteOnRecipe('${safeId}', 'down', event)">
-          👎 Eher nicht${v.downCount > 0 ? ` (${v.downCount})` : ''}
-        </button>
-      </div>
+      ${renderVoteWeekdayChipsHtml(recipeId, v, false)}
     </div>
   `;
 }
@@ -7394,13 +7542,34 @@ async function persistRecipeVotes() {
   broadcastSyncUpdate();
 }
 
+function resolveAnySelectableRecipeById(recipeId) {
+  let r = findRecipeById(recipeId);
+  if (!r && typeof getAllSelectableRecipesForPlanner === 'function') {
+    r = getAllSelectableRecipesForPlanner().find((x) => x.id === recipeId) || null;
+  }
+  return r;
+}
+
+async function ensureVotedRecipeInCollection(r) {
+  if (!r || !r.id) return;
+  if (!Array.isArray(state.recipes)) state.recipes = [];
+  if (!state.recipes.some((x) => x.id === r.id)) {
+    state.recipes.push({ ...r });
+    await dbPut('recipes', r);
+  }
+}
+
 async function voteOnRecipe(recipeId, direction, event = null) {
   if (event) {
     event.preventDefault();
     event.stopPropagation();
   }
-  const r = findRecipeById(recipeId);
+  const normDir = direction === 'up' || direction === 1 ? 'up' : direction === 'down' || direction === -1 ? 'down' : 'none';
+  const r = resolveAnySelectableRecipeById(recipeId);
   if (!r) return;
+  if (normDir === 'up') {
+    await ensureVotedRecipeInCollection(r);
+  }
   if (!state.recipeVotes || typeof state.recipeVotes !== 'object') {
     state.recipeVotes = {};
   }
@@ -7414,26 +7583,36 @@ async function voteOnRecipe(recipeId, direction, event = null) {
   const myName = String(state.household?.memberName || 'Koch-Chef').trim();
   const prev = state.recipeVotes[recipeId].memberVotes[myName];
   const prevDir = typeof prev === 'string' ? prev : prev?.dir;
+  const prevDay = typeof prev === 'object' && prev?.proposedDay ? prev.proposedDay : '';
 
-  if (prevDir === direction) {
-    // Erneutes Antippen entfernt die eigene Stimme wieder
-    state.recipeVotes[recipeId].memberVotes[myName] = { dir: 'none', ts: Date.now() };
+  if (prevDir === normDir) {
+    state.recipeVotes[recipeId].memberVotes[myName] = { dir: 'none', proposedDay: '', ts: Date.now() };
     showToast(`Stimme für "${r.title}" zurückgenommen`);
   } else {
-    state.recipeVotes[recipeId].memberVotes[myName] = { dir: direction, ts: Date.now() };
+    state.recipeVotes[recipeId].memberVotes[myName] = {
+      dir: normDir,
+      proposedDay: normDir === 'up' ? prevDay : '',
+      ts: Date.now()
+    };
     const summary = getRecipeVoteSummary(recipeId);
-    if (direction === 'up') {
+    if (normDir === 'up') {
       queueHouseholdNotificationEvent({
         type: summary.isMatch ? 'vote_match' : 'vote_up',
         recipeId: r.id,
-        recipeTitle: r.title
+        recipeTitle: r.title,
+        proposedDay: summary.topProposedDay || ''
       });
       showToast(
         summary.isMatch
           ? `🎉 Familien-Match! "${r.title}" hat ${summary.upCount}× 👍!`
-          : `👍 "${r.title}" für die Wochen-Abstimmung markiert!`
+          : `👍 "${r.title}" für diese Woche ausgewählt (im Wochenplan sichtbar)!`
       );
-    } else {
+    } else if (normDir === 'down') {
+      queueHouseholdNotificationEvent({
+        type: 'vote_down',
+        recipeId: r.id,
+        recipeTitle: r.title
+      });
       showToast(`👎 "${r.title}" für diese Woche abgewählt`);
     }
   }
@@ -7447,12 +7626,89 @@ async function voteOnRecipe(recipeId, direction, event = null) {
   }
 }
 
+async function proposeDayForVotedRecipe(recipeId, dayName, event = null) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const r = resolveAnySelectableRecipeById(recipeId);
+  if (!r || !ALL_WEEKDAYS_ORDER.includes(dayName)) return;
+  await ensureVotedRecipeInCollection(r);
+
+  if (!state.recipeVotes || typeof state.recipeVotes !== 'object') state.recipeVotes = {};
+  if (!state.recipeVotes[recipeId] || typeof state.recipeVotes[recipeId] !== 'object') {
+    state.recipeVotes[recipeId] = { memberVotes: {}, updatedAt: Date.now() };
+  }
+  if (!state.recipeVotes[recipeId].memberVotes) state.recipeVotes[recipeId].memberVotes = {};
+
+  const myName = String(state.household?.memberName || 'Koch-Chef').trim();
+  const prev = state.recipeVotes[recipeId].memberVotes[myName];
+  const prevDay = typeof prev === 'object' && prev?.proposedDay ? prev.proposedDay : '';
+  const nextDay = prevDay === dayName ? '' : dayName;
+
+  state.recipeVotes[recipeId].memberVotes[myName] = {
+    dir: 'up',
+    proposedDay: nextDay,
+    ts: Date.now()
+  };
+  state.recipeVotes[recipeId].updatedAt = Date.now();
+
+  const summary = getRecipeVoteSummary(recipeId);
+  if (nextDay) {
+    // Bei Tag-Einigung (2+ Stimmen für denselben Tag) automatisch in den Wochenplan übernehmen!
+    if (summary.isDayAgreed && summary.topProposedDay === nextDay) {
+      state.weekPlan[nextDay] = r.id;
+      touchWeekPlanTimestamp();
+      await dbPut('meta', { key: 'weekPlan', value: state.weekPlan });
+    }
+    queueHouseholdNotificationEvent({
+      type: 'vote_day',
+      recipeId: r.id,
+      recipeTitle: r.title,
+      proposedDay: nextDay
+    });
+    showToast(
+      summary.isDayAgreed && summary.topProposedDay === nextDay
+        ? `🎉 Tag-Match! "${r.title}" wurde gemeinsam für ${nextDay} eingeplant!`
+        : `📅 ${nextDay} für "${r.title}" vorgeschlagen!`
+    );
+  } else {
+    showToast(`Wunschtag für "${r.title}" entfernt`);
+  }
+
+  await persistRecipeVotes();
+  renderRecipes();
+  renderWeekPlan();
+  if (document.getElementById('swipeVoteModal')?.classList.contains('open')) {
+    renderSwipeVoteCard();
+  }
+  if (state.activeRecipeId === recipeId && document.getElementById('detailModal')?.classList.contains('open')) {
+    await renderRecipeDetailModal(r);
+  }
+}
+
+async function confirmProposedDayToWeekPlan(recipeId, dayName, event = null) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const r = resolveAnySelectableRecipeById(recipeId);
+  if (!r || !ALL_WEEKDAYS_ORDER.includes(dayName)) return;
+  await ensureVotedRecipeInCollection(r);
+  state.weekPlan[dayName] = r.id;
+  touchWeekPlanTimestamp();
+  await dbPut('meta', { key: 'weekPlan', value: state.weekPlan });
+  renderWeekPlan();
+  broadcastSyncUpdate();
+  showToast(`📅 "${r.title}" fest für ${dayName} eingeplant!`);
+}
+
 async function clearAllRecipeVotes() {
   const now = Date.now();
   Object.keys(state.recipeVotes || {}).forEach((rid) => {
     const mv = state.recipeVotes[rid]?.memberVotes || {};
     Object.keys(mv).forEach((m) => {
-      mv[m] = { dir: 'none', ts: now };
+      mv[m] = { dir: 'none', proposedDay: '', ts: now };
     });
     state.recipeVotes[rid].updatedAt = now;
   });
@@ -7467,27 +7723,52 @@ async function applyVotedRecipesToWeekPlan() {
   const votedWinners = allRecs
     .map((r) => ({ rec: r, summary: getRecipeVoteSummary(r.id) }))
     .filter((x) => x.summary.upCount > 0 && x.summary.downCount === 0)
-    .sort((a, b) => b.summary.upCount - a.summary.upCount);
+    .sort((a, b) => {
+      if (b.summary.isDayAgreed !== a.summary.isDayAgreed) return b.summary.isDayAgreed ? 1 : -1;
+      return b.summary.upCount - a.summary.upCount;
+    });
 
   if (votedWinners.length === 0) {
     showToast('Noch keine Rezepte mit 👍 (ohne 👎) vorhanden – stimmt zuerst kurz ab!');
     return;
   }
 
-  const allDays = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+  const allDays = ALL_WEEKDAYS_ORDER;
   const selectedDays = Array.isArray(state.aiSelectedDays) && state.aiSelectedDays.length > 0
     ? allDays.filter((d) => state.aiSelectedDays.includes(d))
     : allDays;
 
-  // Bevorzuge zuerst noch leere Tage unter den ausgewählten Tagen, danach überschreibe ausgewählte Tage
+  const alreadyPlanned = new Set(Object.values(state.weekPlan || {}).filter(Boolean));
+  let placed = 0;
+
+  // 1. Durchgang: Gerichte mit vorgeschlagenem/abgestimmtem Wunschtag direkt auf ihren Wunschtag setzen!
+  for (const item of votedWinners) {
+    await ensureVotedRecipeInCollection(item.rec);
+    const prefDay = item.summary.topProposedDay;
+    if (prefDay && allDays.includes(prefDay)) {
+      if (state.weekPlan[prefDay] !== item.rec.id) {
+        // Falls das Gericht vorher an einem anderen Tag stand, dort freigeben
+        allDays.forEach((d) => {
+          if (state.weekPlan[d] === item.rec.id) state.weekPlan[d] = '';
+        });
+        state.weekPlan[prefDay] = item.rec.id;
+        alreadyPlanned.add(item.rec.id);
+        placed++;
+      } else {
+        alreadyPlanned.add(item.rec.id);
+      }
+    }
+  }
+
+  // 2. Durchgang: Übrige 👍-Favoriten ohne festen Wunschtag auf freie / gewählte Tage verteilen
   const emptyDays = selectedDays.filter((d) => !state.weekPlan[d]);
   const targetDays = [...emptyDays, ...selectedDays.filter((d) => !emptyDays.includes(d))];
-  const alreadyPlanned = new Set(Object.values(state.weekPlan || {}).filter(Boolean));
-
-  let placed = 0;
   let dayCursor = 0;
   for (const item of votedWinners) {
     if (alreadyPlanned.has(item.rec.id)) continue;
+    while (dayCursor < targetDays.length && votedWinners.some((w) => w.summary.topProposedDay === targetDays[dayCursor] && state.weekPlan[targetDays[dayCursor]] === w.rec.id)) {
+      dayCursor++;
+    }
     if (dayCursor >= targetDays.length) break;
     state.weekPlan[targetDays[dayCursor]] = item.rec.id;
     alreadyPlanned.add(item.rec.id);
@@ -7496,7 +7777,7 @@ async function applyVotedRecipesToWeekPlan() {
   }
 
   if (placed === 0) {
-    showToast('✓ Alle 👍-Favoriten sind bereits im Wochenplan eingetragen!');
+    showToast('✓ Alle 👍-Favoriten stehen bereits an ihren Plätzen im Wochenplan!');
     return;
   }
 
@@ -7504,7 +7785,7 @@ async function applyVotedRecipesToWeekPlan() {
   await dbPut('meta', { key: 'weekPlan', value: state.weekPlan });
   renderWeekPlan();
   broadcastSyncUpdate();
-  showToast(`🎉 ${placed} abgestimmte 👍-Gerichte direkt in den Wochenplan übernommen!`);
+  showToast(`🎉 ${placed} abgestimmte 👍-Gerichte (inkl. Wunschtagen) in den Wochenplan übernommen!`);
 }
 
 function renderPlannerVotingSection() {
@@ -7520,7 +7801,7 @@ function renderPlannerVotingSection() {
     box.innerHTML = `
       <div class="section-card" style="padding:10px 12px; margin-bottom:10px; background:rgba(59,130,246,0.08); border-color:rgba(59,130,246,0.28); display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
         <div style="font-size:11.5px; color:#cbd5e1; flex:1; min-width:170px;">
-          👍👎 <strong>Familien-Abstimmung:</strong> Swipt gemeinsam durch eure Rezepte – Treffer landen direkt im Wochenplan!
+          👍👎 <strong>Familien-Abstimmung &amp; Tag-Wahl:</strong> Swipt gemeinsam durch eure Rezepte und schlagt direkt Wochentage vor!
         </div>
         <button type="button" class="pill-btn" style="background:var(--primary); color:#fff; border:none; font-size:11.5px; font-weight:700;" onclick="openSwipeVoteModal()">
           💑 Gemeinsam swipen
@@ -7535,31 +7816,46 @@ function renderPlannerVotingSection() {
     <div class="section-card" style="padding:10px 12px; margin-bottom:10px; border-color:rgba(16,185,129,0.45); background:linear-gradient(145deg, rgba(16,185,129,0.11), rgba(15,23,42,0.95));">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
         <div style="font-size:12.5px; font-weight:800; color:#6ee7b7;">
-          🗳️ Familien-Abstimmung (${activeVoted.length} ${activeVoted.length === 1 ? 'Kandidat' : 'Kandidaten'})
+          🗳️ Familien-Abstimmung (${activeVoted.length} ${activeVoted.length === 1 ? 'Gericht' : 'Gerichte'} abgestimmt)
         </div>
         <div style="display:flex; gap:5px; align-items:center;">
           <button type="button" class="pill-btn" style="font-size:10.5px; padding:3px 9px; background:var(--primary); color:#fff; border:none;" onclick="openSwipeVoteModal()">💑 Swipen</button>
           <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px;" onclick="clearAllRecipeVotes()">↺ Reset</button>
         </div>
       </div>
-      <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:8px;">
+      <div style="display:flex; flex-direction:column; gap:7px; margin-bottom:8px;">
         ${activeVoted
           .map(({ rec, summary }) => {
             const plannedDay = Object.keys(state.weekPlan || {}).find((d) => state.weekPlan[d] === rec.id);
+            const propDay = summary.topProposedDay;
             return `
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; background:#0b1120; border:1px solid ${summary.isMatch ? 'rgba(16,185,129,0.55)' : 'var(--border)'}; border-radius:10px; padding:6px 8px;">
-                <div style="min-width:0; flex:1; cursor:pointer;" onclick="openRecipeDetail('${escapeHtml(rec.id)}')">
-                  <div style="font-size:12.5px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                    ${summary.isMatch ? '🎉 ' : ''}${escapeHtml(rec.title)}
+              <div style="display:flex; flex-direction:column; gap:5px; background:#0b1120; border:1px solid ${summary.isMatch ? 'rgba(16,185,129,0.55)' : summary.downCount > 0 ? 'rgba(239,68,68,0.35)' : 'var(--border)'}; border-radius:11px; padding:8px 9px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                  <div style="min-width:0; flex:1; cursor:pointer;" onclick="openRecipeDetail('${escapeHtml(rec.id)}')">
+                    <div style="font-size:12.5px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                      ${summary.isMatch ? '🎉 ' : summary.upCount > 0 ? '👍 ' : '👎 '}${escapeHtml(rec.title)}
+                    </div>
+                    <div style="font-size:10.5px; color:var(--text-muted);">
+                      ${summary.upNames.length ? `<span style="color:#6ee7b7;">👍 ${escapeHtml(summary.upNames.join(', '))}</span>` : ''}
+                      ${summary.upNames.length && summary.downNames.length ? ' · ' : ''}
+                      ${summary.downNames.length ? `<span style="color:#fca5a5;">👎 ${escapeHtml(summary.downNames.join(', '))}</span>` : ''}
+                      ${plannedDay ? ` · <span style="color:#34d399; font-weight:700;">✅ Eingeplant: ${escapeHtml(plannedDay)}</span>` : propDay ? ` · <span style="color:#93c5fd; font-weight:700;">📅 Vorschlag: ${escapeHtml(propDay)} (${escapeHtml(summary.topProposedDayVoters.join(', '))})</span>` : ''}
+                    </div>
                   </div>
-                  <div style="font-size:10.5px; color:var(--text-muted);">
-                    ${summary.upNames.length ? `<span style="color:#6ee7b7;">👍 ${escapeHtml(summary.upNames.join(', '))}</span>` : ''}
-                    ${summary.upNames.length && summary.downNames.length ? ' · ' : ''}
-                    ${summary.downNames.length ? `<span style="color:#fca5a5;">👎 ${escapeHtml(summary.downNames.join(', '))}</span>` : ''}
-                    ${plannedDay ? ` · <span style="color:#93c5fd;">📅 ${escapeHtml(PLANNER_DAY_SHORT_LABELS[plannedDay] || plannedDay)}</span>` : ''}
-                  </div>
+                  ${renderRecipeVoteButtonsHtml(rec.id, true)}
                 </div>
-                ${renderRecipeVoteButtonsHtml(rec.id, true)}
+                ${
+                  summary.upCount > 0 && summary.downCount === 0
+                    ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; padding-top:3px; border-top:1px dashed var(--border);">
+                         ${renderVoteWeekdayChipsHtml(rec.id, summary, true)}
+                         ${
+                           propDay && plannedDay !== propDay
+                             ? `<button type="button" class="pill-btn" style="font-size:10px; padding:2px 8px; background:var(--accent); color:#fff; border:none;" onclick="confirmProposedDayToWeekPlan('${escapeHtml(rec.id)}', '${escapeHtml(propDay)}', event)">✓ Auf ${escapeHtml(PLANNER_DAY_SHORT_LABELS[propDay] || propDay)} setzen</button>`
+                             : ''
+                         }
+                       </div>`
+                    : ''
+                }
               </div>
             `;
           })
@@ -7567,8 +7863,8 @@ function renderPlannerVotingSection() {
       </div>
       ${
         positiveCount > 0
-          ? `<button type="button" class="btn btn-accent" style="padding:8px 10px; font-size:12px;" onclick="applyVotedRecipesToWeekPlan()">
-               📅 ${positiveCount} 👍-Favoriten automatisch in Wochenplan eintragen
+          ? `<button type="button" class="btn btn-accent" style="padding:9px 10px; font-size:12px;" onclick="applyVotedRecipesToWeekPlan()">
+               📅 ${positiveCount} 👍-Favoriten (inkl. Wunschtagen) in Wochenplan eintragen
              </button>`
           : ''
       }
@@ -8268,10 +8564,10 @@ async function showLocalSystemNotification(ev) {
       if (reg && typeof reg.showNotification === 'function') {
         await reg.showNotification(ev.title || '🍲 KochTresor Haushalt', {
           body: ev.body || '',
-          icon: './icon.svg',
-          badge: './icon.svg',
           tag: ev.id || 'kt-' + Date.now(),
-          vibrate: [180, 80, 180],
+          renotify: true,
+          silent: false,
+          vibrate: [240, 100, 240, 100, 240],
           data: {
             recipeId: ev.recipeId || '',
             targetTab: ev.targetTab || 'recipes'
@@ -8281,10 +8577,36 @@ async function showLocalSystemNotification(ev) {
       }
     }
     new Notification(ev.title || '🍲 KochTresor Haushalt', {
-      body: ev.body || '',
-      icon: './icon.svg'
+      body: ev.body || ''
     });
   } catch (_) {}
+}
+
+async function probeHouseholdPushEdgeStatus() {
+  if (!isSupabaseSyncConfigured()) {
+    state.edgePushDeployed = false;
+    return false;
+  }
+  if (typeof state._edgePushCheckedAt === 'number' && Date.now() - state._edgePushCheckedAt < 45000) {
+    return Boolean(state.edgePushDeployed);
+  }
+  try {
+    const sbBase = normalizeSupabaseBaseUrl(state.household.sbUrl);
+    const sbKey = (state.household.sbKey || '').trim();
+    const headers = {};
+    if (sbKey) {
+      headers.apikey = sbKey;
+      if (sbKey.startsWith('eyJ')) headers.Authorization = `Bearer ${sbKey}`;
+    }
+    const res = await fetch(`${sbBase}/functions/v1/household-push?ping=1`, { method: 'GET', headers });
+    state._edgePushCheckedAt = Date.now();
+    state.edgePushDeployed = res.ok;
+    return res.ok;
+  } catch (_) {
+    state._edgePushCheckedAt = Date.now();
+    state.edgePushDeployed = false;
+    return false;
+  }
 }
 
 async function dispatchInstantWebPushViaEdge(eventObj, includeSelf = false) {
@@ -8293,9 +8615,16 @@ async function dispatchInstantWebPushViaEdge(eventObj, includeSelf = false) {
   if (subs.length === 0) return;
   try {
     const sbBase = normalizeSupabaseBaseUrl(state.household.sbUrl);
+    const sbKey = (state.household.sbKey || '').trim();
+    const headers = { 'Content-Type': 'application/json' };
+    if (sbKey) {
+      headers.apikey = sbKey;
+      if (sbKey.startsWith('eyJ')) headers.Authorization = `Bearer ${sbKey}`;
+    }
     const res = await fetch(`${sbBase}/functions/v1/household-push`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
+      keepalive: true,
       body: JSON.stringify({
         senderDeviceId: state.deviceId,
         includeSelf,
@@ -8304,6 +8633,7 @@ async function dispatchInstantWebPushViaEdge(eventObj, includeSelf = false) {
       })
     });
     if (res.ok) {
+      state.edgePushDeployed = true;
       const out = await res.json().catch(() => null);
       if (Array.isArray(out?.expiredEndpoints) && out.expiredEndpoints.length > 0) {
         state.pushSubscriptions = (state.pushSubscriptions || []).filter(
@@ -8311,11 +8641,13 @@ async function dispatchInstantWebPushViaEdge(eventObj, includeSelf = false) {
         );
         localStorage.setItem('kt_push_subs_v52', JSON.stringify(state.pushSubscriptions));
       }
+    } else if (res.status === 404) {
+      state.edgePushDeployed = false;
     }
   } catch (_) {}
 }
 
-function queueHouseholdNotificationEvent({ type, recipeId = '', recipeTitle = '', count = 1 }) {
+function queueHouseholdNotificationEvent({ type, recipeId = '', recipeTitle = '', count = 1, proposedDay = '' }) {
   const actor = (state.household?.memberName || 'Familienmitglied').trim();
   let title = '🍲 KochTresor Haushalt';
   let body = '';
@@ -8331,11 +8663,19 @@ function queueHouseholdNotificationEvent({ type, recipeId = '', recipeTitle = ''
     targetTab = 'recipes';
   } else if (type === 'vote_up') {
     title = `👍 Neue Wochen-Abstimmung von ${actor}`;
-    body = `${actor} hat Lust auf „${recipeTitle}“ – stimme jetzt mit 👍 oder 👎 ab!`;
+    body = `${actor} hat Lust auf „${recipeTitle}“${proposedDay ? ` (Vorschlag: ${proposedDay})` : ''} – stimme jetzt mit ab!`;
+    targetTab = 'planner';
+  } else if (type === 'vote_down') {
+    title = `👎 Abstimmung von ${actor}`;
+    body = `${actor} möchte „${recipeTitle}“ diese Woche lieber nicht essen.`;
+    targetTab = 'planner';
+  } else if (type === 'vote_day') {
+    title = `📅 Tag-Vorschlag von ${actor}: ${proposedDay}`;
+    body = `${actor} schlägt „${recipeTitle}“ für ${proposedDay} vor – passt dir der Tag?`;
     targetTab = 'planner';
   } else if (type === 'vote_match') {
     title = `🎉 Familien-Match: ${recipeTitle}!`;
-    body = `Ihr habt beide 👍 für „${recipeTitle}“ gestimmt – bereit für den Wochenplan!`;
+    body = `Ihr habt beide 👍 für „${recipeTitle}“ gestimmt${proposedDay ? ` (${proposedDay})` : ''} – bereit für den Wochenplan!`;
     targetTab = 'planner';
   } else {
     return;
@@ -8398,29 +8738,45 @@ function renderHouseholdNotificationsCard() {
   const perm = supported ? Notification.permission : 'unsupported';
   const isActive = Boolean(state.notificationsEnabled && perm === 'granted');
   const subMembers = Array.from(
-    new Set((state.pushSubscriptions || []).map((s) => s.memberName).filter(Boolean))
+    new Set((state.pushSubscriptions || []).map((s) => `${s.memberName || 'Gerät'}`).filter(Boolean))
   );
+
+  if (state.edgePushDeployed === undefined && isSupabaseSyncConfigured()) {
+    probeHouseholdPushEdgeStatus().then(() => {
+      const c = document.getElementById('householdNotificationsCard');
+      if (c && state.activeTab === 'household') renderHouseholdNotificationsCard();
+    });
+  }
+
+  const edgeReady = Boolean(state.edgePushDeployed);
 
   card.innerHTML = `
     <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
-      <div class="section-title" style="margin-bottom:0;">🔔 Familien-Push-Benachrichtigungen</div>
+      <div class="section-title" style="margin-bottom:0;">🔔 Sperrbildschirm-Push &amp; Abstimmungs-Alarm</div>
       <span class="validity-pill ${isActive ? 'valid-active' : 'valid-upcoming'}" style="font-size:10px;">
         ${isActive ? '🟢 Aktiv auf diesem Handy' : perm === 'denied' ? '🔴 Im Browser blockiert' : '⚪ Noch nicht aktiviert'}
       </span>
     </div>
     <div class="section-desc" style="margin-bottom:10px;">
-      Erhalte automatisch eine Handy-Mitteilung, sobald <strong>ein neues Rezept hinzugefügt</strong> oder ein Gericht mit <strong>👍 zur Abstimmung markiert</strong> wird – auch im Hintergrund bzw. bei geschlossener App.
+      Benachrichtigt euch sofort bei <strong>neuen Rezepten</strong>, <strong>👍 Daumen hoch</strong>, <strong>👎 Daumen runter</strong> und <strong>📅 Tag-Vorschlägen</strong>.
       ${
         subMembers.length > 0
-          ? `<div style="margin-top:5px; font-size:11px; color:#6ee7b7;">📲 Push-Geräte im Haushalt verbunden: <strong>${escapeHtml(subMembers.join(', '))}</strong></div>`
+          ? `<div style="margin-top:5px; font-size:11px; color:#6ee7b7;">📲 Verbundene Push-Handys (${(state.pushSubscriptions || []).length}): <strong>${escapeHtml(subMembers.join(', '))}</strong></div>`
           : ''
       }
+      <div style="margin-top:6px; padding:7px 9px; border-radius:9px; border:1px solid ${edgeReady ? 'rgba(21,128,61,0.4)' : 'rgba(224,90,30,0.4)'}; background:${edgeReady ? 'rgba(21,128,61,0.1)' : 'rgba(224,90,30,0.09)'}; font-size:11px;">
+        ${
+          edgeReady
+            ? `🟢 <strong>Sperrbildschirm-Push &amp; Bring!-Bild-Server aktiv:</strong> Weckt gesperrte Handys in Echtzeit auf!`
+            : `🟠 <strong>Für sofortige Anzeige bei gesperrtem Handy-Display (Sperrbildschirm) &amp; Bring!-Bilder:</strong> Einmalig die Supabase Edge Function <code>household-push</code> aktivieren (1 Klick unten, dauert 20 Sek.):`
+        }
+      </div>
     </div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:${edgeReady ? '0' : '8px'};">
       ${
         isActive
           ? `<button type="button" class="btn btn-accent" style="flex:1; padding:9px 10px; font-size:12px;" onclick="sendTestHouseholdNotification()">
-               🔔 Test-Mitteilung senden
+               🔔 Test-Push senden
              </button>
              <button type="button" class="btn btn-secondary" style="width:auto; padding:9px 11px; font-size:12px;" onclick="disableHouseholdPushNotifications()">
                🔕 Pausieren
@@ -8430,6 +8786,13 @@ function renderHouseholdNotificationsCard() {
              </button>`
       }
     </div>
+    ${
+      edgeReady
+        ? ''
+        : `<button type="button" class="btn btn-secondary" style="font-size:11.5px; padding:9px 10px;" onclick="copySupabaseEdgePushCodeAndOpen()">
+             📋 Push- &amp; Bring!-Servercode kopieren &amp; Supabase Edge Functions öffnen ↗
+           </button>`
+    }
   `;
 }
 
@@ -8481,7 +8844,7 @@ function renderHouseholdSettings() {
           ${syncHeadline}
         </div>
         <div style="display:flex; align-items:center; gap:5px;">
-          <span class="validity-pill valid-active" style="font-size:10px;">🔒 RLS v53 · ${escapeHtml(state.household.code)}</span>
+          <span class="validity-pill valid-active" style="font-size:10px;">🔒 RLS v55 · ${escapeHtml(state.household.code)}</span>
           <button type="button" class="pill-btn" style="font-size:10px; padding:3px 7px;" onclick="forceHardAppUpdate()" title="Cache leeren & neueste GitHub-Version laden (alle Daten bleiben erhalten)">🔄 Update</button>
         </div>
       </div>
@@ -9189,15 +9552,13 @@ async function applyIncomingSyncData(remote, silentRender = false) {
       localStorage.setItem('kt_household_events_v52', JSON.stringify(mergedEvents));
     } catch (_) {}
 
-    const myName = (state.household?.memberName || '').trim();
     const freshToNotify = [];
     for (const ev of mergedEvents) {
       if (!ev || !ev.id || seenSet.has(ev.id)) continue;
       seenSet.add(ev.id);
       const isFromOtherDevice = !ev.deviceId || ev.deviceId !== state.deviceId;
-      const isFromOtherMember = !myName || !ev.actor || ev.actor !== myName || isFromOtherDevice;
       const isRecent = !ev.ts || Date.now() - ev.ts < (isFirstSeed ? 2 * 60 * 1000 : 48 * 3600 * 1000);
-      if (isFromOtherDevice && isFromOtherMember && isRecent) {
+      if (isFromOtherDevice && isRecent) {
         freshToNotify.push(ev);
       }
     }
@@ -9886,8 +10247,8 @@ async function downloadStandaloneAppFile() {
   try {
     showToast('📦 Erstelle eigenständige App-Datei zum direkten Download...');
     const [cssRes, jsRes] = await Promise.all([
-      fetch('./styles.css?v=53').then((r) => r.text()).catch(() => ''),
-      fetch('./app.js?v=53').then((r) => r.text()).catch(() => '')
+      fetch('./styles.css?v=55').then((r) => r.text()).catch(() => ''),
+      fetch('./app.js?v=55').then((r) => r.text()).catch(() => '')
     ]);
 
     const currentDoc = document.documentElement.outerHTML;
@@ -11723,11 +12084,12 @@ function renderBrochureReaderModalContent() {
   const isZoomed = zoomLevel > 0;
   const validityInfo = formatBrochureValidityBadge(reader.retailerMeta);
 
-  // Für 100% Passend nutzen wir ?impolicy=large (2x-3x Retina, verhindert Moiré/Verpixelung durch extremes Downscaling von 2800px),
-  // beim Reinzoomen (130% / 165%) schalten wir auf 2800px Ultra-HD (?impolicy=zoomlarge).
-  const activeImgSrc = isZoomed
-    ? (currentPage.ultraHdUrl || currentPage.imageUrl)
-    : (currentPage.largeUrl || currentPage.fallbackLargeUrl || currentPage.imageUrl);
+  // Auf hochauflösenden Smartphone-Displays & beim Zoomen direkt 2800px Ultra-HD (?impolicy=zoomlarge) laden!
+  const useUltraHd = isZoomed || (typeof window !== 'undefined' && (window.devicePixelRatio || 1) >= 1.75);
+  const activeImgSrc = useUltraHd
+    ? (currentPage.ultraHdUrl || currentPage.largeUrl || currentPage.imageUrl)
+    : (currentPage.largeUrl || currentPage.ultraHdUrl || currentPage.fallbackLargeUrl || currentPage.imageUrl);
+  const hiResCropSource = currentPage.ultraHdUrl || activeImgSrc;
 
   // Nachbarseiten im Hintergrund vorladen für flüssiges Blättern ohne Nachlade-Unschärfe
   [idx + 1, idx - 1].forEach((neighborIdx) => {
@@ -11793,10 +12155,10 @@ function renderBrochureReaderModalContent() {
           📐 100%
         </button>
         <button type="button" class="pill-btn ${zoomLevel === 1 ? 'active' : ''}" style="font-size:10.5px; padding:4px 8px; ${zoomLevel === 1 ? 'background:var(--primary); color:#fff; border-color:var(--primary);' : ''}" onclick="setBrochureReaderZoomLevel(1)">
-          🔍 130%
+          🔍 160% HD
         </button>
         <button type="button" class="pill-btn ${zoomLevel === 2 ? 'active' : ''}" style="font-size:10.5px; padding:4px 8px; ${zoomLevel === 2 ? 'background:var(--primary); color:#fff; border-color:var(--primary);' : ''}" onclick="setBrochureReaderZoomLevel(2)">
-          🔎 165%
+          🔎 240% Ultra-HD
         </button>
         <a
           href="${escapeHtml(pageExternalUrl)}"
@@ -11811,8 +12173,8 @@ function renderBrochureReaderModalContent() {
       </div>
     </div>
 
-    <div style="font-size:11px; color:#6ee7b7; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:9px; padding:5px 9px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; gap:6px;">
-      <span>📌 <strong>Neu:</strong> Tippe direkt auf einen Artikel im Prospekt, um ihn zu markieren &amp; einzukaufen!</span>
+    <div id="brochureBgAiBanner" style="font-size:11px; color:#6ee7b7; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:9px; padding:5px 9px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; gap:6px;">
+      <span>${(state.bgBrochureAiJobsCount || 0) > 0 ? `⏳ <strong>KI liest ${state.bgBrochureAiJobsCount} Artikel im Hintergrund aus</strong> – du kannst direkt weiterblättern &amp; tippen!` : `📌 <strong>1-Tipp-Speichern:</strong> Artikel antippen &amp; direkt weiterstöbern – KI speichert Name, Bild &amp; Preis im Hintergrund!`}</span>
       ${pagePins.length > 0 ? `<span style="font-weight:800; white-space:nowrap;">${pagePins.length} Pin${pagePins.length > 1 ? 's' : ''}</span>` : ''}
     </div>
 
@@ -11824,7 +12186,7 @@ function renderBrochureReaderModalContent() {
       title="Auf Artikel tippen zum Markieren · Wischen zum Blättern"
     >
       <button type="button" class="brochure-side-nav prev" onclick="event.stopPropagation(); stepBrochureReaderPage(-1)" ${idx <= 0 ? 'disabled' : ''} aria-label="Vorherige Seite">‹</button>
-      <div id="brochureTapStage" class="brochure-stage-wrap ${zoomStageClass}" onclick="onBrochurePageTap(event)">
+      <div id="brochureTapStage" class="brochure-stage-wrap ${zoomStageClass}" data-hires="${escapeHtml(hiResCropSource)}" onclick="onBrochurePageTap(event)">
         <img
           id="brochureReaderActiveImg"
           src="${escapeHtml(activeImgSrc)}"
@@ -11843,28 +12205,35 @@ function renderBrochureReaderModalContent() {
     <div id="brochurePinActionPanel" style="${pendingTap ? 'display:block;' : 'display:none;'} margin:8px 0; width:100%; max-width:100%; min-width:0; box-sizing:border-box;">
       ${
         pendingTap
-          ? `<div class="section-card" style="margin-bottom:0; padding:10px 12px; border-color:rgba(16,185,129,0.55); background:#0b1120; width:100%; max-width:100%; box-sizing:border-box; overflow:hidden;">
-               <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px;">
-                 <span style="font-size:12px; font-weight:800; color:#6ee7b7;">✅ Artikel auf Seite ${idx + 1} gespeichert &amp; bearbeitbar</span>
-                 <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px;" onclick="cancelBrochurePendingTap()">Fertig ✕</button>
+          ? `<div class="section-card" style="margin-bottom:0; padding:9px 11px; border-color:rgba(16,185,129,0.55); background:#0b1120; width:100%; max-width:100%; box-sizing:border-box; overflow:hidden;">
+               <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px; flex-wrap:wrap;">
+                 <span style="font-size:11.5px; font-weight:800; color:#6ee7b7;">✅ Gespeichert (Hintergrund-KI aktiv · einfach weiterblättern)</span>
+                 <div style="display:flex; align-items:center; gap:5px;">
+                   <span style="font-size:11px; font-weight:700; color:var(--text-muted);">Menge:</span>
+                   <button type="button" class="shop-qty-btn" onclick="stepPendingBrochureQuantity(-1)">−</button>
+                   <input id="brochurePinQtyInput" type="text" class="text-input" value="${escapeHtml(pendingTap.quantity || '1×')}" style="width:64px; padding:4px 6px; font-size:12px; text-align:center; font-weight:800;" onchange="saveBrochurePinAndAddToCart(true)" />
+                   <button type="button" class="shop-qty-btn" onclick="stepPendingBrochureQuantity(1)">＋</button>
+                   <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px;" onclick="cancelBrochurePendingTap()">✕</button>
+                 </div>
                </div>
-               <div id="brochureTapAiHint" style="font-size:11px; color:#93c5fd; margin-bottom:7px;">${escapeHtml(pendingTap.statusHint || 'Artikel wurde direkt in die Einkaufsliste übernommen – du kannst Name & Preis hier anpassen:')}</div>
-               <div style="display:flex; gap:8px; align-items:center; margin-bottom:7px;">
+               <div id="brochureTapAiHint" style="font-size:11px; color:#93c5fd; margin-bottom:6px;">${escapeHtml(pendingTap.statusHint || 'Artikel in Einkaufsliste gespeichert – optional Menge, Name oder Preis anpassen:')}</div>
+               <div style="display:flex; gap:8px; align-items:center; margin-bottom:6px;">
                  <img
                    id="brochurePinPreviewImg"
                    src="${escapeHtml(pendingTap.thumbDataUrl || activeImgSrc)}"
                    alt="Artikelausschnitt"
                    referrerpolicy="no-referrer"
-                   style="width:52px; height:52px; border-radius:10px; object-fit:cover; background:#fff; border:1px solid rgba(16,185,129,0.5); flex-shrink:0;"
+                   onclick="openCustomImageLightbox(this.src, document.getElementById('brochurePinTitleInput')?.value || 'Prospekt-Artikel', '')"
+                   style="width:52px; height:52px; border-radius:10px; object-fit:cover; background:#fff; border:1px solid rgba(16,185,129,0.5); flex-shrink:0; cursor:zoom-in;"
                  />
                  <div style="display:flex; gap:6px; flex:1; min-width:0;">
-                   <input id="brochurePinTitleInput" type="text" class="text-input" placeholder="Artikelname..." value="${escapeHtml(pendingTap.suggestedTitle || '')}" style="flex:2; min-width:0; padding:8px 9px; font-size:13px;" onkeydown="if(event.key==='Enter')saveBrochurePinAndAddToCart()" />
-                   <input id="brochurePinPriceInput" type="text" class="text-input" placeholder="Preis (€)" value="${escapeHtml(pendingTap.suggestedPrice || '')}" style="flex:1; min-width:0; padding:8px 8px; font-size:13px;" onkeydown="if(event.key==='Enter')saveBrochurePinAndAddToCart()" />
+                   <input id="brochurePinTitleInput" type="text" class="text-input" placeholder="KI liest Namen im Hintergrund..." value="${escapeHtml(pendingTap.suggestedTitle || '')}" style="flex:2; min-width:0; padding:7px 9px; font-size:12.5px;" onkeydown="if(event.key==='Enter')saveBrochurePinAndAddToCart()" />
+                   <input id="brochurePinPriceInput" type="text" class="text-input" placeholder="Preis (€)" value="${escapeHtml(pendingTap.suggestedPrice || '')}" style="flex:1; min-width:0; padding:7px 8px; font-size:12.5px;" onkeydown="if(event.key==='Enter')saveBrochurePinAndAddToCart()" />
                  </div>
                </div>
                ${
                  pageOfferQuickChips.length > 0
-                   ? `<div class="brochure-horiz-scroll" style="gap:5px; margin-bottom:7px;" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()">
+                   ? `<div class="brochure-horiz-scroll" style="gap:5px; margin-bottom:6px;" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()">
                         ${pageOfferQuickChips
                           .map(
                             (po) =>
@@ -11875,10 +12244,10 @@ function renderBrochureReaderModalContent() {
                    : ''
                }
                <div style="display:flex; gap:6px;">
-                 <button type="button" class="btn btn-primary" style="flex:1; padding:9px; font-size:12.5px;" onclick="saveBrochurePinAndAddToCart()">
-                   💾 Name &amp; Preis übernehmen
+                 <button type="button" class="btn btn-primary" style="flex:1; padding:8px; font-size:12px;" onclick="saveBrochurePinAndAddToCart()">
+                   💾 Änderungen speichern
                  </button>
-                 <button type="button" class="btn btn-secondary" style="width:auto; padding:9px 11px; font-size:12px; color:#fca5a5;" onclick="undoActiveBrochurePin()" title="Markierung & Einkaufslisten-Eintrag wieder entfernen">
+                 <button type="button" class="btn btn-secondary" style="width:auto; padding:8px 11px; font-size:12px; color:#fca5a5;" onclick="undoActiveBrochurePin()" title="Markierung & Einkaufslisten-Eintrag wieder entfernen">
                    🗑️
                  </button>
                </div>
@@ -11890,16 +12259,18 @@ function renderBrochureReaderModalContent() {
     ${
       pagePins.length > 0
         ? `<div class="section-card" style="margin-bottom:8px; padding:8px 10px; background:rgba(16,185,129,0.08); border-color:rgba(16,185,129,0.35); width:100%; max-width:100%; box-sizing:border-box;">
-             <div style="font-size:11px; font-weight:800; color:#6ee7b7; margin-bottom:5px;">📌 Markierte &amp; gespeicherte Artikel auf Seite ${idx + 1}:</div>
+             <div style="font-size:11px; font-weight:800; color:#6ee7b7; margin-bottom:5px;">📌 Markierte Artikel auf Seite ${idx + 1} (inkl. Menge):</div>
              <div style="display:flex; flex-wrap:wrap; gap:6px;">
                ${pagePins
                  .map(
                    (pin, pIdx) => `
                  <span style="display:inline-flex; align-items:center; gap:5px; background:#0b1120; border:1px solid var(--border); border-radius:999px; padding:3px 8px; font-size:11px; max-width:100%;">
-                   ${pin.imageUrl ? `<img src="${escapeHtml(pin.imageUrl)}" alt="" style="width:18px; height:18px; border-radius:50%; object-fit:cover; background:#fff;" />` : ''}
+                   ${pin.imageUrl ? `<img src="${escapeHtml(pin.imageUrl)}" alt="" style="width:20px; height:20px; border-radius:50%; object-fit:cover; background:#fff; cursor:zoom-in;" onclick="openCustomImageLightbox('${escapeHtml(pin.imageUrl)}', '${escapeHtml(pin.title)}', '')" />` : ''}
                    <strong style="color:#34d399;">#${pIdx + 1}</strong>
-                   <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:165px;">${escapeHtml(pin.title)}${pin.price ? ` (${escapeHtml(pin.price)})` : ''}</span>
-                   <button type="button" style="background:none; border:none; color:#34d399; cursor:pointer; font-size:11px; padding:0 2px;" onclick="reAddBrochurePinToCart('${escapeHtml(pinPageKey)}', '${escapeHtml(pin.id)}')" title="Erneut in Einkaufsliste">🛒</button>
+                   <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:140px;">${escapeHtml(pin.title)}${pin.price ? ` · <strong>${escapeHtml(pin.price)}</strong>` : ' · ⏳'}</span>
+                   <button type="button" class="shop-qty-btn" style="width:20px; height:20px; font-size:11px;" onclick="adjustBrochurePinQuantity('${escapeHtml(pinPageKey)}', '${escapeHtml(pin.id)}', -1)">−</button>
+                   <strong style="font-size:10.5px; min-width:18px; text-align:center;">${escapeHtml(pin.quantity || '1×')}</strong>
+                   <button type="button" class="shop-qty-btn" style="width:20px; height:20px; font-size:11px;" onclick="adjustBrochurePinQuantity('${escapeHtml(pinPageKey)}', '${escapeHtml(pin.id)}', 1)">＋</button>
                    <button type="button" style="background:none; border:none; color:#94a3b8; cursor:pointer; font-size:11px; padding:0 2px;" onclick="removeBrochurePin('${escapeHtml(pinPageKey)}', '${escapeHtml(pin.id)}')" title="Markierung entfernen">✕</button>
                  </span>`
                  )
@@ -12018,11 +12389,12 @@ function saveBrochurePinsToStorage() {
 
 async function cropBrochureRegionImages(imgUrl, xPct, yPct) {
   if (!imgUrl) return null;
-  const cleanNoProto = String(imgUrl).replace(/^https?:\/\//i, '');
+  const hiUrl = typeof upgradeImageUrlToHighRes === 'function' ? upgradeImageUrlToHighRes(imgUrl) : imgUrl;
+  const cleanNoProto = String(hiUrl).replace(/^https?:\/\//i, '');
   const candidateUrls = [
-    `https://wsrv.nl/?url=${encodeURIComponent(cleanNoProto)}&w=1400&output=jpg`,
-    imgUrl,
-    `https://corsproxy.io/?url=${encodeURIComponent(imgUrl)}`
+    `https://wsrv.nl/?url=${encodeURIComponent(cleanNoProto)}&w=2200&output=jpg&q=90`,
+    hiUrl,
+    `https://corsproxy.io/?url=${encodeURIComponent(hiUrl)}`
   ];
 
   for (const srcUrl of candidateUrls) {
@@ -12036,35 +12408,40 @@ async function cropBrochureRegionImages(imgUrl, xPct, yPct) {
         const im = new Image();
         im.onload = () => {
           try {
-            const nw = im.naturalWidth || 1000;
-            const nh = im.naturalHeight || 1400;
-            const cropW = Math.round(nw * 0.38);
-            const cropH = Math.round(nh * 0.30);
-            const sx = Math.max(0, Math.min(nw - cropW, Math.round((xPct / 100) * nw - cropW / 2)));
-            const sy = Math.max(0, Math.min(nh - cropH, Math.round((yPct / 100) * nh - cropH / 2)));
+            const nw = im.naturalWidth || 1600;
+            const nh = im.naturalHeight || 2200;
 
-            // 1) Scharfer Ausschnitt für KI-Texterkennung (Artikel + Preis)
+            // 1) Weiterer Kontext-Ausschnitt (50% x 44%) für KI-Texterkennung, damit Preisschilder / Aktionssterne
+            //    unterhalb, oberhalb oder seitlich neben dem Produktbild IMMER mit erfasst werden!
+            const aiCropW = Math.round(nw * 0.50);
+            const aiCropH = Math.round(nh * 0.44);
+            const aiSx = Math.max(0, Math.min(nw - aiCropW, Math.round((xPct / 100) * nw - aiCropW / 2)));
+            const aiSy = Math.max(0, Math.min(nh - aiCropH, Math.round((yPct / 100) * nh - aiCropH / 2)));
+
             const aiCanvas = document.createElement('canvas');
-            aiCanvas.width = Math.min(600, cropW);
-            aiCanvas.height = Math.round((aiCanvas.width / cropW) * cropH);
+            aiCanvas.width = Math.min(840, aiCropW);
+            aiCanvas.height = Math.round((aiCanvas.width / aiCropW) * aiCropH);
             const aiCtx = aiCanvas.getContext('2d');
             aiCtx.fillStyle = '#ffffff';
             aiCtx.fillRect(0, 0, aiCanvas.width, aiCanvas.height);
-            aiCtx.drawImage(im, sx, sy, cropW, cropH, 0, 0, aiCanvas.width, aiCanvas.height);
-            const aiDataUrl = aiCanvas.toDataURL('image/jpeg', 0.84);
+            aiCtx.drawImage(im, aiSx, aiSy, aiCropW, aiCropH, 0, 0, aiCanvas.width, aiCanvas.height);
+            const aiDataUrl = aiCanvas.toDataURL('image/jpeg', 0.88);
 
-            // 2) Kompaktes Artikel-Vorschaubild (~6-9 KB) für die Einkaufsliste & Cloud-Sync
+            // 2) Hochauflösendes Artikelbild (480x480 px HD) für scharfe Zoom-Darstellung & Bring!-Übertragung!
+            const prodW = Math.round(nw * 0.36);
+            const prodH = Math.round(nh * 0.30);
+            const sqSize = Math.min(nw, nh, Math.max(prodW, prodH));
+            const sqX = Math.max(0, Math.min(nw - sqSize, Math.round((xPct / 100) * nw - sqSize / 2)));
+            const sqY = Math.max(0, Math.min(nh - sqSize, Math.round((yPct / 100) * nh - sqSize / 2)));
+
             const thCanvas = document.createElement('canvas');
-            thCanvas.width = 160;
-            thCanvas.height = 160;
+            thCanvas.width = 480;
+            thCanvas.height = 480;
             const thCtx = thCanvas.getContext('2d');
             thCtx.fillStyle = '#ffffff';
-            thCtx.fillRect(0, 0, 160, 160);
-            const sqSize = Math.min(cropW, cropH);
-            const sqX = sx + Math.round((cropW - sqSize) / 2);
-            const sqY = sy + Math.round((cropH - sqSize) / 2);
-            thCtx.drawImage(im, sqX, sqY, sqSize, sqSize, 0, 0, 160, 160);
-            const thumbDataUrl = thCanvas.toDataURL('image/jpeg', 0.74);
+            thCtx.fillRect(0, 0, 480, 480);
+            thCtx.drawImage(im, sqX, sqY, sqSize, sqSize, 0, 0, 480, 480);
+            const thumbDataUrl = thCanvas.toDataURL('image/jpeg', 0.85);
 
             URL.revokeObjectURL(bitmapUrl);
             resolve({ aiDataUrl, thumbDataUrl });
@@ -12114,17 +12491,20 @@ async function onBrochurePageTap(event) {
     (state.household?.backupAiKey && state.household.backupAiKey.trim().length > 10)
   );
 
+  const hiResSourceUrl = stageEl.getAttribute('data-hires') || imgEl.src || '';
   const pinId = 'pin-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5);
   const shopItemId = 'sh-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
   const defaultTitle = `${retailerLabel} Prospekt-Artikel (S.${pageNum})`;
+  const initialQty = '1×';
 
-  // SOFORT beim Antippen speichern (Pin + Einkaufsliste), damit kein Artikel verloren geht!
+  // SOFORT speichern (Pin + Einkaufsliste) – ohne Scroll-Sprung, damit man direkt weiterblättern & weitere Artikel markieren kann!
   const pinObj = {
     id: pinId,
     shopItemId,
     title: defaultTitle,
     price: '',
-    imageUrl: imgEl.src || '',
+    quantity: initialQty,
+    imageUrl: hiResSourceUrl,
     xPct,
     yPct,
     retailer: retailerLabel,
@@ -12137,13 +12517,24 @@ async function onBrochurePageTap(event) {
   state.shoppingList.unshift({
     id: shopItemId,
     name: defaultTitle,
-    spec: `Prospekt S.${pageNum}`,
+    quantity: initialQty,
+    spec: `${initialQty} · Prospekt S.${pageNum}`,
     price: '',
-    imageUrl: imgEl.src || '',
+    imageUrl: hiResSourceUrl,
     recipeTitle: `📌 ${retailerLabel} Prospekt`,
     checked: false,
     updatedAt: Date.now()
   });
+
+  // Bekannte Angebote auf dieser Seite als Referenz für 100% präzise Preiserkennung einsammeln
+  const currentPageObj = (reader.pages || [])[pageIdx] || {};
+  const pageOfferHints = [
+    ...(currentPageObj.offers || []),
+    ...(state.offers || []).filter((o) => normalizeRetailerId(o.retailer) === reader.retailerId).slice(0, 18)
+  ]
+    .filter((o) => o && o.title)
+    .slice(0, 18)
+    .map((o) => `${o.title}${o.price ? ' (' + o.price + ')' : ''}`);
 
   reader.pendingTap = {
     pageIndex: pageIdx,
@@ -12152,26 +12543,36 @@ async function onBrochurePageTap(event) {
     shopItemId,
     xPct,
     yPct,
-    thumbDataUrl: imgEl.src || '',
+    quantity: initialQty,
+    thumbDataUrl: hiResSourceUrl,
     suggestedTitle: '',
     suggestedPrice: '',
     statusHint: hasAiKey
-      ? '⏳ Gespeichert! KI liest jetzt automatisch Artikelname, Preis & Artikelbild aus...'
-      : '✅ Direkt in Einkaufsliste gespeichert! Optional Name & Preis unten ergänzen:'
+      ? '⏳ Im Hintergrund: KI liest Name, HD-Bild & Preis aus – du kannst direkt weiterstöbern!'
+      : '✅ Gespeichert! Optional Menge, Name & Preis unten anpassen:'
   };
 
+  // Scroll-Position des Prospekts beim Neu-Rendern exakt beibehalten (kein Sprung nach unten!)
+  const readerBody = document.getElementById('brochureReaderBody');
+  const prevScrollTop = readerBody ? readerBody.scrollTop : 0;
+  const pageBox = document.querySelector('.brochure-reader-page-box');
+  const prevBoxLeft = pageBox ? pageBox.scrollLeft : 0;
+  const prevBoxTop = pageBox ? pageBox.scrollTop : 0;
+
   renderBrochureReaderModalContent();
+  if (readerBody) readerBody.scrollTop = prevScrollTop;
+  const newPageBox = document.querySelector('.brochure-reader-page-box');
+  if (newPageBox) {
+    newPageBox.scrollLeft = prevBoxLeft;
+    newPageBox.scrollTop = prevBoxTop;
+  }
+
   renderShoppingList();
   saveShoppingList().catch(() => {});
-  showToast(hasAiKey ? '📌 Markiert! KI liest Artikel & Preis aus...' : `📌 "${defaultTitle}" in Einkaufsliste gespeichert!`);
+  showToast('📌 Gespeichert! KI ergänzt Name, Bild & Preis im Hintergrund – blättere einfach weiter.');
 
-  setTimeout(() => {
-    const panel = document.getElementById('brochurePinActionPanel');
-    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, 40);
-
-  // Schneide Artikelbild aus & lies Name + Preis per KI aus (aktualisiert den gespeicherten Einkaufslisten-Eintrag automatisch!)
-  detectTappedBrochureItemWithAI(imgEl.src, imgXPct, imgYPct, pageIdx, pinPageKey, pinId, shopItemId).catch(() => {});
+  // Hintergrund-Task: läuft komplett selbstständig weiter, auch wenn du umblätterst oder das Prospekt schließt!
+  detectTappedBrochureItemWithAI(hiResSourceUrl, imgXPct, imgYPct, pageIdx, pinPageKey, pinId, shopItemId, pageOfferHints).catch(() => {});
 }
 
 async function callVisionAiForJson(imageDataUrl, promptText, overrideKey = '') {
@@ -12263,6 +12664,35 @@ async function callVisionAiForJson(imageDataUrl, promptText, overrideKey = '') {
   return await tryFallbackKey();
 }
 
+function normalizeGermanBrochurePrice(rawPrice) {
+  if (!rawPrice) return '';
+  let s = String(rawPrice).trim();
+  if (!s) return '';
+  // Superscript-Ziffern in normale Ziffern umwandeln (z.B. 1⁴⁹ -> 1,49)
+  const supMap = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
+  if (/[⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(s)) {
+    s = s.replace(/(\d+)\s*([⁰¹²³⁴⁵⁶⁷⁸⁹]{2})/, (_, eur, cts) => {
+      const cleanCts = cts.split('').map((c) => supMap[c] || c).join('');
+      return `${eur},${cleanCts}`;
+    });
+  }
+  // "-,79" oder ".79" oder "-79" -> "0,79 €"
+  const centOnly = s.match(/^(?:[-–—,.])\s*(\d{2})\s*€?\*?$/);
+  if (centOnly) {
+    return `0,${centOnly[1]} €`;
+  }
+  const std = s.match(/(\d{1,3})\s*[,.]\s*(\d{2})/);
+  if (std) {
+    return `${std[1]},${std[2]} €`;
+  }
+  // Falls KI "149" ohne Komma bei typischem Cent-Betrag geliefert hat
+  const threeDigits = s.match(/^(\d)(\d{2})\s*€?$/);
+  if (threeDigits) {
+    return `${threeDigits[1]},${threeDigits[2]} €`;
+  }
+  return /€/.test(s) ? s : `${s} €`;
+}
+
 function updateSavedBrochurePinAndShopItem(pinPageKey, pinId, shopItemId, updates = {}) {
   const pinList = state.brochurePins?.[pinPageKey];
   const pin = Array.isArray(pinList) ? pinList.find((p) => p.id === pinId) : null;
@@ -12273,6 +12703,7 @@ function updateSavedBrochurePinAndShopItem(pinPageKey, pinId, shopItemId, update
   if (pin) {
     if (updates.title) pin.title = updates.title;
     if (updates.price !== undefined) pin.price = updates.price;
+    if (updates.quantity) pin.quantity = updates.quantity;
     if (updates.imageUrl) pin.imageUrl = updates.imageUrl;
     saveBrochurePinsToStorage();
   }
@@ -12282,13 +12713,22 @@ function updateSavedBrochurePinAndShopItem(pinPageKey, pinId, shopItemId, update
         ? updates.title
         : `${updates.title} (${retailerLabel})`;
     }
+    if (updates.quantity) {
+      shopItem.quantity = updates.quantity;
+    }
     if (updates.price !== undefined) {
       shopItem.price = updates.price;
-      const unitPart = updates.unitInfo ? ` · ${updates.unitInfo}` : '';
-      shopItem.spec = updates.price
-        ? `Angebot: ${updates.price}${unitPart} · S.${pageNum}`
-        : `Prospekt S.${pageNum}`;
     }
+    if (updates.unitInfo !== undefined) {
+      shopItem.unitInfo = updates.unitInfo;
+    }
+    const qtyLabel = shopItem.quantity || pin?.quantity || '1×';
+    const priceLabel = shopItem.price || '';
+    const unitPart = shopItem.unitInfo ? ` · ${shopItem.unitInfo}` : '';
+    shopItem.spec = priceLabel
+      ? `${qtyLabel} · Angebot: ${priceLabel}${unitPart} · S.${pageNum}`
+      : `${qtyLabel} · Prospekt S.${pageNum}`;
+
     if (updates.imageUrl) {
       shopItem.imageUrl = updates.imageUrl;
     }
@@ -12296,9 +12736,23 @@ function updateSavedBrochurePinAndShopItem(pinPageKey, pinId, shopItemId, update
   }
 }
 
-async function detectTappedBrochureItemWithAI(imgUrl, xPct, yPct, expectedPageIndex, pinPageKey, pinId, shopItemId) {
+async function detectTappedBrochureItemWithAI(imgUrl, xPct, yPct, expectedPageIndex, pinPageKey, pinId, shopItemId, pageOfferHints = []) {
+  state.bgBrochureAiJobsCount = Math.max(0, (state.bgBrochureAiJobsCount || 0) + 1);
+  const refreshBannerOnly = () => {
+    const b = document.getElementById('brochureBgAiBanner');
+    if (b) {
+      const span = b.querySelector('span');
+      if (span) {
+        span.innerHTML = (state.bgBrochureAiJobsCount || 0) > 0
+          ? `⏳ <strong>KI liest ${state.bgBrochureAiJobsCount} Artikel im Hintergrund aus</strong> – du kannst direkt weiterblättern &amp; tippen!`
+          : `📌 <strong>1-Tipp-Speichern:</strong> Artikel antippen &amp; direkt weiterstöbern – KI speichert Name, Bild &amp; Preis im Hintergrund!`;
+      }
+    }
+  };
+  refreshBannerOnly();
+
   try {
-    // 1. Immer zuerst das exakte Artikel-Vorschaubild ausschneiden (für die Einkaufsliste!)
+    // 1. Hochauflösendes Artikelbild ausschneiden (480x480 HD + erweiterter Preisschild-Ausschnitt für KI)
     const cropped = await cropBrochureRegionImages(imgUrl, xPct, yPct);
     if (cropped && cropped.thumbDataUrl) {
       updateSavedBrochurePinAndShopItem(pinPageKey, pinId, shopItemId, { imageUrl: cropped.thumbDataUrl });
@@ -12311,35 +12765,53 @@ async function detectTappedBrochureItemWithAI(imgUrl, xPct, yPct, expectedPageIn
       renderShoppingList();
     }
 
-    // 2. Artikelname & Preis per KI Vision (oder OCR-Fallback) aus dem Bildausschnitt lesen
     const aiInputUrl = cropped?.aiDataUrl || '';
-    if (!aiInputUrl) {
-      const hintEl = document.getElementById('brochureTapAiHint');
-      if (hintEl) hintEl.textContent = '✅ Gespeichert! Optional Artikelname & Preis kurz eintragen:';
-      return;
-    }
+    if (!aiInputUrl) return;
+
+    const hintsBlock = Array.isArray(pageOfferHints) && pageOfferHints.length > 0
+      ? `\nBekannte Angebote in diesem Prospekt zur Orientierung: ${pageOfferHints.join('; ')}.`
+      : '';
 
     const prompt =
-      'Lies den angetippten Haupt-Artikel in der Mitte dieses deutschen Supermarkt-Prospekt-Ausschnitts exakt aus (Marke + Produktname sowie den Aktionspreis in Euro). Antworte NUR als JSON: {"title": "Marke + Artikelname", "price": "1,49 €", "unitInfo": "je 500 g"}';
+      `Lies den angetippten Haupt-Artikel in der Mitte dieses deutschen Supermarkt-Prospekt-Ausschnitts exakt aus: Marke + Produktname sowie den zugehörigen Aktionspreis! ` +
+      `WICHTIG ZUM PREIS: In deutschen Prospekten steht der Preis oft im roten/gelben Preiskasten oder Stern direkt neben, unter oder über dem Produktbild – häufig OHNE €-Zeichen oder mit hochgestellten Cent-Ziffern (z.B. "1.49", "1,49", "1 49" hochgestellt = "1,49 €", "-.79" = "0,79 €"). Übernimm NIEMALS den kleingedruckten 1-kg/1-l-Grundpreis als Hauptpreis, sondern den großen Aktionspreis!${hintsBlock} ` +
+      `Antworte NUR als JSON: {"title": "Marke + Artikelname", "price": "1,49 €", "unitInfo": "je 500 g"}`;
+
     let parsed = await callVisionAiForJson(aiInputUrl, prompt);
 
-    // Fallback: Falls das KI-Konto kein Vision-Modell hat, lies per Browser-OCR + Text-KI aus!
-    if ((!parsed || !parsed.title) && typeof runBrowserOcrFallback === 'function') {
+    // Fallback: Browser-OCR + Text-KI + Regex-Preissuche, falls Vision-Limit oder fehlender Preis
+    if ((!parsed || !parsed.title || !parsed.price) && typeof runBrowserOcrFallback === 'function') {
       try {
         const ocrTxt = await runBrowserOcrFallback(aiInputUrl, () => {});
-        if (ocrTxt && ocrTxt.trim().length > 4) {
-          const textAi = await callActiveAiJson(
-            `Lies aus diesem OCR-Text eines Supermarkt-Prospekt-Ausschnitts den Artikelnamen und Preis in Euro aus:\n"${ocrTxt.slice(0, 600)}"\nAntworte NUR als JSON: {"title": "Artikelname", "price": "1,49 €", "unitInfo": ""}`
-          );
-          if (textAi.ok && textAi.data?.title) parsed = textAi.data;
+        if (ocrTxt && ocrTxt.trim().length > 3) {
+          if (!parsed || !parsed.title) {
+            const textAi = await callActiveAiJson(
+              `Lies aus diesem OCR-Text eines Supermarkt-Prospekt-Ausschnitts den Artikelnamen und den großen Aktionspreis in Euro aus:\n"${ocrTxt.slice(0, 700)}"${hintsBlock}\nAntworte NUR als JSON: {"title": "Artikelname", "price": "1,49 €", "unitInfo": ""}`
+            );
+            if (textAi.ok && textAi.data?.title) parsed = textAi.data;
+          }
+          if (parsed && !parsed.price) {
+            const rxPrice = ocrTxt.match(/\b(\d{1,2}[,.]\d{2})\b/);
+            if (rxPrice) parsed.price = `${rxPrice[1].replace('.', ',')} €`;
+          }
         }
       } catch (_) {}
     }
 
     if (parsed && parsed.title) {
       const cleanTitle = String(parsed.title).trim();
-      const cleanPrice = parsed.price ? String(parsed.price).trim() : '';
+      let cleanPrice = normalizeGermanBrochurePrice(parsed.price || '');
       const cleanUnit = parsed.unitInfo ? String(parsed.unitInfo).trim() : '';
+
+      // Falls Preis noch leer ist: Prüfe, ob der erkannte Titel zu einem bekannten Händler-Angebot passt!
+      if (!cleanPrice) {
+        const matchedKnown = (state.offers || []).find(
+          (o) => o && o.price && doesOfferMatchIngredientText(o, cleanTitle)
+        );
+        if (matchedKnown?.price) {
+          cleanPrice = normalizeGermanBrochurePrice(matchedKnown.price);
+        }
+      }
 
       updateSavedBrochurePinAndShopItem(pinPageKey, pinId, shopItemId, {
         title: cleanTitle,
@@ -12351,25 +12823,26 @@ async function detectTappedBrochureItemWithAI(imgUrl, xPct, yPct, expectedPageIn
       renderShoppingList();
       renderOffersTab();
 
-      if (state.activeBrochureReader?.pendingTap?.pinId === pinId) {
-        state.activeBrochureReader.pendingTap.suggestedTitle = cleanTitle;
-        state.activeBrochureReader.pendingTap.suggestedPrice = cleanPrice;
-        state.activeBrochureReader.pendingTap.statusHint = `✅ Automatisch gespeichert: ${cleanTitle}${cleanPrice ? ' (' + cleanPrice + ')' : ''}`;
-        const titleInp = document.getElementById('brochurePinTitleInput');
-        const priceInp = document.getElementById('brochurePinPriceInput');
-        const hintEl = document.getElementById('brochureTapAiHint');
-        if (titleInp && !titleInp.value.trim()) titleInp.value = cleanTitle;
-        if (priceInp && !priceInp.value.trim()) priceInp.value = cleanPrice;
-        if (hintEl) hintEl.textContent = state.activeBrochureReader.pendingTap.statusHint;
+      // Falls der Nutzer noch im Prospekt-Modal ist, Pin-Pills & Hint sanft ohne Scroll-Sprung aktualisieren
+      if (document.getElementById('brochureReaderModal')?.classList.contains('open')) {
+        if (state.activeBrochureReader?.pendingTap?.pinId === pinId) {
+          state.activeBrochureReader.pendingTap.suggestedTitle = cleanTitle;
+          state.activeBrochureReader.pendingTap.suggestedPrice = cleanPrice;
+          state.activeBrochureReader.pendingTap.statusHint = `✅ Im Hintergrund erkannt: ${cleanTitle}${cleanPrice ? ' · ' + cleanPrice : ''}`;
+          const titleInp = document.getElementById('brochurePinTitleInput');
+          const priceInp = document.getElementById('brochurePinPriceInput');
+          const hintEl = document.getElementById('brochureTapAiHint');
+          if (titleInp && !titleInp.value.trim()) titleInp.value = cleanTitle;
+          if (priceInp && !priceInp.value.trim()) priceInp.value = cleanPrice;
+          if (hintEl) hintEl.textContent = state.activeBrochureReader.pendingTap.statusHint;
+        }
       }
-      showToast(`✅ "${cleanTitle}"${cleanPrice ? ' (' + cleanPrice + ')' : ''} mit Bild in Einkaufsliste gespeichert!`);
-    } else {
-      const hintEl = document.getElementById('brochureTapAiHint');
-      if (hintEl) hintEl.textContent = '✅ Mit Bild gespeichert! Optional Artikelname & Preis kurz anpassen:';
+      showToast(`✅ KI gespeichert: "${cleanTitle}"${cleanPrice ? ' · ' + cleanPrice : ''}`);
     }
   } catch (_) {
-    const hintEl = document.getElementById('brochureTapAiHint');
-    if (hintEl) hintEl.textContent = '✅ Gespeichert! Du kannst Artikelname & Preis unten anpassen:';
+  } finally {
+    state.bgBrochureAiJobsCount = Math.max(0, (state.bgBrochureAiJobsCount || 1) - 1);
+    refreshBannerOnly();
   }
 }
 
@@ -12408,29 +12881,34 @@ async function undoActiveBrochurePin() {
   showToast('🗑️ Markierung & Einkaufslisten-Eintrag entfernt');
 }
 
-async function saveBrochurePinAndAddToCart() {
+async function saveBrochurePinAndAddToCart(keepPanelOpen = false) {
   const reader = state.activeBrochureReader;
   if (!reader || !reader.pendingTap) return;
   const pageNum = (reader.pageIndex || 0) + 1;
   const retailerLabel = reader.retailerMeta?.label || reader.retailerId;
   const rawTitle = (document.getElementById('brochurePinTitleInput')?.value || reader.pendingTap.suggestedTitle || '').trim();
-  const titleVal = rawTitle || `${retailerLabel} Prospekt-Artikel (S.${pageNum})`;
-  const priceVal = (document.getElementById('brochurePinPriceInput')?.value || reader.pendingTap.suggestedPrice || '').trim();
+  const titleVal = rawTitle || '';
+  const rawPrice = (document.getElementById('brochurePinPriceInput')?.value || reader.pendingTap.suggestedPrice || '').trim();
+  const priceVal = rawPrice ? normalizeGermanBrochurePrice(rawPrice) : '';
+  const qtyVal = (document.getElementById('brochurePinQtyInput')?.value || reader.pendingTap.quantity || '1×').trim() || '1×';
+  reader.pendingTap.quantity = qtyVal;
   const pinPageKey = reader.pendingTap.pinPageKey || `${reader.retailerId}::${pageNum}`;
 
   if (reader.pendingTap.pinId && reader.pendingTap.shopItemId) {
-    updateSavedBrochurePinAndShopItem(pinPageKey, reader.pendingTap.pinId, reader.pendingTap.shopItemId, {
-      title: titleVal,
-      price: priceVal,
-      imageUrl: reader.pendingTap.thumbDataUrl || undefined
-    });
+    const upd = { quantity: qtyVal };
+    if (titleVal) upd.title = titleVal;
+    if (rawPrice) upd.price = priceVal;
+    if (reader.pendingTap.thumbDataUrl) upd.imageUrl = reader.pendingTap.thumbDataUrl;
+    updateSavedBrochurePinAndShopItem(pinPageKey, reader.pendingTap.pinId, reader.pendingTap.shopItemId, upd);
   } else {
+    const finalTitle = titleVal || `${retailerLabel} Prospekt-Artikel (S.${pageNum})`;
     if (!state.brochurePins || typeof state.brochurePins !== 'object') state.brochurePins = {};
     if (!Array.isArray(state.brochurePins[pinPageKey])) state.brochurePins[pinPageKey] = [];
     const pinObj = {
       id: 'pin-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
-      title: titleVal,
+      title: finalTitle,
       price: priceVal,
+      quantity: qtyVal,
       imageUrl: reader.pendingTap.thumbDataUrl || '',
       xPct: reader.pendingTap.xPct,
       yPct: reader.pendingTap.yPct,
@@ -12442,8 +12920,9 @@ async function saveBrochurePinAndAddToCart() {
     saveBrochurePinsToStorage();
     state.shoppingList.unshift({
       id: 'sh-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-      name: `${titleVal} (${retailerLabel})`,
-      spec: priceVal ? `Angebot: ${priceVal} · S.${pageNum}` : `Prospekt S.${pageNum}`,
+      name: `${finalTitle} (${retailerLabel})`,
+      quantity: qtyVal,
+      spec: priceVal ? `${qtyVal} · Angebot: ${priceVal} · S.${pageNum}` : `${qtyVal} · Prospekt S.${pageNum}`,
       price: priceVal,
       imageUrl: reader.pendingTap.thumbDataUrl || '',
       recipeTitle: `📌 ${retailerLabel} Prospekt`,
@@ -12452,12 +12931,16 @@ async function saveBrochurePinAndAddToCart() {
     });
   }
 
-  reader.pendingTap = null;
   await saveShoppingList();
   renderShoppingList();
   renderOffersTab();
-  renderBrochureReaderModalContent();
-  showToast(`✅ "${titleVal}"${priceVal ? ' (' + priceVal + ')' : ''} in Einkaufsliste gespeichert!`);
+  if (!keepPanelOpen) {
+    reader.pendingTap = null;
+    renderBrochureReaderModalContent();
+    showToast(`💾 Gespeichert (${qtyVal})!`);
+  } else {
+    showToast(`📦 Menge auf ${qtyVal} gesetzt!`);
+  }
 }
 
 function removeBrochurePin(pinPageKey, pinId) {
@@ -12587,19 +13070,28 @@ function openCustomImageLightbox(imgUrl, title, linkUrl) {
   if (!modal || !bodyEl) return;
 
   if (headerTitle) headerTitle.textContent = title || 'Großansicht';
+  const hiResSrc = upgradeImageUrlToHighRes(imgUrl);
+  state.lightboxZoomLevel = 0;
 
   bodyEl.innerHTML = `
+    <div style="display:flex; gap:6px; justify-content:center; flex-wrap:wrap;">
+      <button type="button" class="pill-btn" id="lbZoomBtn0" style="background:var(--primary); color:#fff; border-color:var(--primary); font-size:11px;" onclick="setLightboxZoomLevel(0)">📐 100%</button>
+      <button type="button" class="pill-btn" id="lbZoomBtn1" style="font-size:11px;" onclick="setLightboxZoomLevel(1)">🔍 185% HD</button>
+      <button type="button" class="pill-btn" id="lbZoomBtn2" style="font-size:11px;" onclick="setLightboxZoomLevel(2)">🔎 265% Ultra-HD</button>
+    </div>
     <div id="lightboxZoomContainer" class="lightbox-img-container" onclick="toggleLightboxZoom()">
       <img
         id="lightboxMainImage"
-        src="${escapeHtml(imgUrl)}"
+        src="${escapeHtml(hiResSrc)}"
         alt="${escapeHtml(title || 'Großansicht')}"
-        onerror="this.src='https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=900&q=85'"
+        referrerpolicy="no-referrer"
+        decoding="async"
+        onerror="handleRecipeImgError(this, '${escapeHtml(title || '')}', '')"
       />
     </div>
     <div class="section-card" style="width:100%; max-width:540px; margin-bottom:0; text-align:center;">
       <div style="font-size:14px; font-weight:800; margin-bottom:6px;">${escapeHtml(title || 'Bild-Großansicht')}</div>
-      <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px;">👆 Tippe auf das Bild zum Vergrößern / Reinzoomen</div>
+      <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px;">👆 Tippe auf das Bild oder die HD-Stufen oben für hochauflösenden Zoom &amp; freies Verschieben</div>
       ${
         linkUrl
           ? `<a href="${escapeHtml(linkUrl)}" target="_blank" rel="noopener" class="btn btn-primary" style="text-decoration:none;">
@@ -12620,8 +13112,8 @@ function closeImageLightbox() {
 }
 
 function toggleLightboxZoom() {
-  const zoomWrap = document.getElementById('lightboxZoomContainer');
-  if (zoomWrap) zoomWrap.classList.toggle('zoomed');
+  const next = ((Number(state.lightboxZoomLevel) || 0) + 1) % 3;
+  setLightboxZoomLevel(next);
 }
 
 function initSupermarketOffersState() {
@@ -15431,9 +15923,11 @@ async function startBulkBookmarkImport() {
           parsed.category && RECIPE_CATEGORIES.some((c) => c.id === parsed.category)
             ? parsed.category
             : detectRecipeCategory(parsed.title || '', parsed.ingredients || [], parsed.tags || []);
+        const hasAuthBmImg = Boolean(parsed.imageUrl && !isGenericPlaceholderDishImg(parsed.imageUrl));
+        const bmTitle = parsed.title || item.label || 'Importiertes Rezept';
         const newRec = {
           id: 'rec-' + Date.now() + '-' + i,
-          title: parsed.title || item.label || 'Importiertes Rezept',
+          title: bmTitle,
           description: parsed.description || '',
           category: autoCat,
           prepTime: parsed.prepTime || 25,
@@ -15442,7 +15936,9 @@ async function startBulkBookmarkImport() {
           author: parsed.author || state.household.memberName,
           sourceType: isSocialMediaRecipeUrl(item.url) ? 'instagram' : 'web',
           sourceUrl: parsed.sourceUrl || item.url,
-          imageUrl: parsed.imageUrl || 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
+          imageUrl: hasAuthBmImg
+            ? parsed.imageUrl
+            : getFallbackDishImageForTitle(bmTitle, autoCat, parsed.ingredients || []),
           hasOfflineVideo: false,
           tags: Array.from(new Set([...(parsed.tags || []), 'Lesezeichen'])),
           nutrition: parsed.nutrition || null,
@@ -15453,6 +15949,9 @@ async function startBulkBookmarkImport() {
         };
         state.recipes.unshift(newRec);
         await dbPut('recipes', newRec);
+        if (!hasAuthBmImg) {
+          resolveExternalDishImageAsync(newRec).catch(() => {});
+        }
         item.alreadyExists = true;
         importedCount++;
       } else {
@@ -15591,14 +16090,12 @@ function buildSwipeVoteDeck() {
   const allRecs = typeof getAllSelectableRecipesForPlanner === 'function'
     ? getAllSelectableRecipesForPlanner()
     : (state.recipes || []);
-  const me = String(state.household?.memberName || 'Mitglied').trim();
-  // Sortiere so, dass Rezepte mit Stimme des Partners (Match-Chance!) und noch nicht von mir bewertete zuerst kommen
   const scored = allRecs.map((r) => {
     const sum = typeof getRecipeVoteSummary === 'function'
       ? getRecipeVoteSummary(r.id)
-      : { myVote: 0, upCount: 0, downCount: 0 };
-    const partnerLiked = sum.upCount > 0 && sum.myVote === 0 ? 2 : 0;
-    const unvotedByMe = sum.myVote === 0 ? 1 : 0;
+      : { myVote: '', upCount: 0, downCount: 0 };
+    const partnerLiked = sum.upCount > 0 && !sum.myVote ? 2 : 0;
+    const unvotedByMe = !sum.myVote ? 1 : 0;
     const offerCount = typeof getOffersMatchingRecipe === 'function' ? getOffersMatchingRecipe(r).length : 0;
     return {
       id: r.id,
@@ -15721,10 +16218,10 @@ function renderSwipeVoteCard() {
 
   const summary = typeof getRecipeVoteSummary === 'function'
     ? getRecipeVoteSummary(rec.id)
-    : { upNames: [], downNames: [], isMatch: false, myVote: 0 };
+    : { upNames: [], downNames: [], isMatch: false, myVote: '', dayVotesMap: {}, topProposedDay: '', topProposedDayVoters: [] };
   const deals = typeof getOffersMatchingRecipe === 'function' ? getOffersMatchingRecipe(rec) : [];
   const topIngs = (rec.ingredients || []).slice(0, 5).map((i) => i.name).filter(Boolean).join(' · ');
-  const imgUrl = rec.imageUrl || 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80';
+  const imgUrl = rec.imageUrl || (typeof getFallbackDishImageForTitle === 'function' ? getFallbackDishImageForTitle(rec.title, rec.category) : 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80');
 
   body.innerHTML = `
     <div style="display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--text-muted);">
@@ -15735,7 +16232,7 @@ function renderSwipeVoteCard() {
     <div class="swipe-card-stage">
       <div id="activeSwipeCardEl" class="swipe-vote-card">
         <div class="swipe-card-hero">
-          <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(rec.title)}" referrerpolicy="no-referrer" />
+          <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(rec.title)}" referrerpolicy="no-referrer" onerror="handleRecipeImgError(this, '${escapeHtml(rec.title)}', '${escapeHtml(rec.category || '')}')" />
           <div class="swipe-stamp stamp-like">👍 LECKER!</div>
           <div class="swipe-stamp stamp-nope">👎 HEUTE NICHT</div>
           <div style="position:absolute; bottom:10px; left:10px; right:10px; display:flex; gap:6px; flex-wrap:wrap;">
@@ -15744,26 +16241,36 @@ function renderSwipeVoteCard() {
             ${deals.length > 0 ? `<span class="badge offline-ready">🏷️ ${deals.length}× im Angebot</span>` : ''}
           </div>
         </div>
-        <div style="padding:14px; display:flex; flex-direction:column; gap:8px; flex:1; justify-content:space-between;">
+        <div style="padding:13px; display:flex; flex-direction:column; gap:7px; flex:1; justify-content:space-between;">
           <div>
-            <div style="font-size:17px; font-weight:800; line-height:1.25; margin-bottom:4px;">${escapeHtml(rec.title)}</div>
-            <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:8px;">
+            <div style="font-size:16.5px; font-weight:800; line-height:1.25; margin-bottom:3px;">${escapeHtml(rec.title)}</div>
+            <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:6px;">
               ${escapeHtml(rec.category || 'Hauptgericht')} · ${rec.portions || 4} Portionen
             </div>
             ${
               topIngs
-                ? `<div style="font-size:12px; background:var(--bg-elevated); padding:8px 10px; border-radius:11px; line-height:1.4;">
+                ? `<div style="font-size:11.5px; background:var(--bg-elevated); padding:7px 9px; border-radius:10px; line-height:1.35; margin-bottom:6px;">
                      <strong>Zutaten:</strong> ${escapeHtml(topIngs)}${(rec.ingredients || []).length > 5 ? ' …' : ''}
                    </div>`
                 : ''
             }
+            <div style="background:var(--bg-elevated); padding:6px 8px; border-radius:10px;" ontouchstart="event.stopPropagation()" ontouchmove="event.stopPropagation()" ontouchend="event.stopPropagation()">
+              ${renderVoteWeekdayChipsHtml(rec.id, summary, false)}
+              ${
+                summary.topProposedDay
+                  ? `<div style="font-size:10.5px; color:var(--accent); font-weight:700; margin-top:4px;">📅 Vorschlag: ${escapeHtml(summary.topProposedDay)} (${escapeHtml(summary.topProposedDayVoters.join(', '))})</div>`
+                  : `<div style="font-size:10px; color:var(--text-muted); margin-top:3px;">Optional gleich Wunschtag antippen (stimmt automatisch 👍 + Tag)</div>`
+              }
+            </div>
           </div>
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding-top:4px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding-top:2px;">
             <div style="font-size:11.5px; font-weight:700;">
               ${
                 summary.upNames.length > 0
-                  ? `<span style="color:var(--accent);">👍 ${escapeHtml(summary.upNames.join(', '))} hat schon Lust darauf!</span>`
-                  : `<span style="color:var(--text-muted);">👈 Links = Nein · Rechts = Ja 👉</span>`
+                  ? `<span style="color:var(--accent);">👍 ${escapeHtml(summary.upNames.join(', '))} hat Lust darauf!</span>`
+                  : summary.downNames.length > 0
+                    ? `<span style="color:var(--danger);">👎 ${escapeHtml(summary.downNames.join(', '))} möchte eher nicht</span>`
+                    : `<span style="color:var(--text-muted);">👈 Links = Nein · Rechts = Ja 👉</span>`
               }
             </div>
             <button type="button" class="pill-btn" style="font-size:11px; padding:4px 9px;" onclick="openRecipeDetail('${escapeHtml(rec.id)}')">Details ↗</button>
@@ -15773,9 +16280,9 @@ function renderSwipeVoteCard() {
     </div>
 
     <div class="swipe-action-bar">
-      <button type="button" class="swipe-circle-btn btn-nope" onclick="handleSwipeVoteChoice('down')" title="Heute nicht (👎)">👎</button>
+      <button type="button" class="swipe-circle-btn btn-nope" onclick="handleSwipeVoteChoice('down')" title="Diese Woche lieber nicht (👎)">👎</button>
       <button type="button" class="swipe-circle-btn btn-skip" onclick="handleSwipeVoteChoice('skip')" title="Überspringen">⏭</button>
-      <button type="button" class="swipe-circle-btn btn-like" onclick="handleSwipeVoteChoice('up')" title="Ja, gerne essen! (👍)">👍</button>
+      <button type="button" class="swipe-circle-btn btn-like" onclick="handleSwipeVoteChoice('up')" title="Ja, gerne diese Woche essen! (👍)">👍</button>
     </div>
   `;
 
@@ -15788,11 +16295,10 @@ async function handleSwipeVoteChoice(direction) {
   if (!currentId) return;
 
   if (direction === 'up' || direction === 'down') {
-    const val = direction === 'up' ? 1 : -1;
-    const sumBefore = typeof getRecipeVoteSummary === 'function' ? getRecipeVoteSummary(currentId) : { myVote: 0 };
-    // Nur setzen, falls noch nicht identisch gestimmt (sonst würde voteOnRecipe toggeln)
-    if (sumBefore.myVote !== val && typeof voteOnRecipe === 'function') {
-      await voteOnRecipe(currentId, val);
+    const sumBefore = typeof getRecipeVoteSummary === 'function' ? getRecipeVoteSummary(currentId) : { myVote: '' };
+    // Wichtig: String 'up' bzw. 'down' direkt an voteOnRecipe übergeben (und nicht toggeln, falls schon gleich gewählt!)
+    if (sumBefore.myVote !== direction && typeof voteOnRecipe === 'function') {
+      await voteOnRecipe(currentId, direction);
     }
   }
   state.swipeDeckIndex++;
@@ -16059,7 +16565,7 @@ function renderWeekSavingsTrafficLight() {
 // ----------------------------------------------------------------------------
 function getFullSupabaseSecuritySqlV53() {
   return [
-    '-- KochTresor v53: Schliesst rls_disabled_in_public fuer ALLE Tabellen im Schema public',
+    '-- KochTresor v54: 0 Errors & 0 Warnings (RLS + SECURITY INVOKER ohne SECURITY DEFINER Warnung!)',
     'create table if not exists public.household_sync (',
     '  household_code text primary key,',
     '  sync_secret text,',
@@ -16073,10 +16579,15 @@ function getFullSupabaseSecuritySqlV53() {
     'drop policy if exists "kt_rls_update" on public.household_sync;',
     'drop policy if exists "kt_rls_delete" on public.household_sync;',
     'drop policy if exists "kt_no_direct_table_access" on public.household_sync;',
-    'create policy "kt_no_direct_table_access" on public.household_sync as restrictive for all to anon, authenticated using (false) with check (false);',
+    'drop policy if exists "kt_auto_lock_direct_access" on public.household_sync;',
+    'drop policy if exists "kt_household_scoped_rls" on public.household_sync;',
+    'create policy "kt_household_scoped_rls" on public.household_sync for all to anon, authenticated',
+    "  using (length(coalesce(current_setting('app.kt_code', true), '')) >= 2 and length(coalesce(current_setting('app.kt_secret', true), '')) >= 12 and household_code = current_setting('app.kt_code', true) and (sync_secret is null or sync_secret = '' or sync_secret = current_setting('app.kt_secret', true)))",
+    "  with check (length(coalesce(current_setting('app.kt_code', true), '')) >= 2 and length(coalesce(current_setting('app.kt_secret', true), '')) >= 12 and household_code = current_setting('app.kt_code', true) and (sync_secret is null or sync_secret = '' or sync_secret = current_setting('app.kt_secret', true)));",
     'revoke all on table public.household_sync from anon, authenticated;',
+    'grant select, insert, update on table public.household_sync to anon, authenticated;',
     'do $$ declare r record; v_pol_count integer; begin',
-    "  for r in select tablename from pg_tables where schemaname = 'public' loop",
+    "  for r in select tablename from pg_tables where schemaname = 'public' and tablename <> 'household_sync' loop",
     "    execute format('alter table public.%I enable row level security;', r.tablename);",
     "    select count(*) into v_pol_count from pg_policies where schemaname = 'public' and tablename = r.tablename;",
     '    if v_pol_count = 0 then',
@@ -16084,27 +16595,24 @@ function getFullSupabaseSecuritySqlV53() {
     '    end if;',
     '  end loop;',
     'end; $$;',
-    'create or replace function public.kt_get_household(p_code text, p_secret text) returns jsonb language plpgsql security definer set search_path = public as $$',
+    'create or replace function public.kt_get_household(p_code text, p_secret text) returns jsonb language plpgsql security invoker set search_path = public as $$',
     "declare v_code text := upper(trim(coalesce(p_code, ''))); v_secret text := trim(coalesce(p_secret, '')); v_row public.household_sync%rowtype;",
     'begin',
     '  if length(v_code) < 2 or length(v_secret) < 12 then return null; end if;',
+    "  perform set_config('app.kt_code', v_code, true);",
+    "  perform set_config('app.kt_secret', v_secret, true);",
     '  select * into v_row from public.household_sync where household_code = v_code;',
     '  if not found then return null; end if;',
-    "  if v_row.sync_secret is not null and v_row.sync_secret <> '' and v_row.sync_secret <> v_secret then",
-    "    raise exception 'Ungueltiger Haushalts-Schluessel' using errcode = '42501';",
-    '  end if;',
     '  return v_row.data;',
     'end; $$;',
-    'create or replace function public.kt_save_household(p_code text, p_secret text, p_data jsonb) returns boolean language plpgsql security definer set search_path = public as $$',
-    "declare v_code text := upper(trim(coalesce(p_code, ''))); v_secret text := trim(coalesce(p_secret, '')); v_existing_secret text;",
+    'create or replace function public.kt_save_household(p_code text, p_secret text, p_data jsonb) returns boolean language plpgsql security invoker set search_path = public as $$',
+    "declare v_code text := upper(trim(coalesce(p_code, ''))); v_secret text := trim(coalesce(p_secret, ''));",
     'begin',
     '  if length(v_code) < 2 or length(v_secret) < 12 then',
     "    raise exception 'Haushalts-Code oder Schluessel zu kurz' using errcode = '42501';",
     '  end if;',
-    '  select sync_secret into v_existing_secret from public.household_sync where household_code = v_code;',
-    "  if found and v_existing_secret is not null and v_existing_secret <> '' and v_existing_secret <> v_secret then",
-    "    raise exception 'Ungueltiger Haushalts-Schluessel' using errcode = '42501';",
-    '  end if;',
+    "  perform set_config('app.kt_code', v_code, true);",
+    "  perform set_config('app.kt_secret', v_secret, true);",
     '  insert into public.household_sync (household_code, sync_secret, data, updated_at)',
     "  values (v_code, v_secret, coalesce(p_data, '{}'::jsonb), now())",
     '  on conflict (household_code) do update set sync_secret = excluded.sync_secret, data = excluded.data, updated_at = now();',
@@ -16135,4 +16643,889 @@ async function copySupabaseSecuritySqlAndOpen() {
   }
   window.open('https://supabase.com/dashboard/project/esnaqpuqdgbgkmagfpky/sql/new', '_blank', 'noopener');
 }
+
+// ============================================================================
+// v54: MENGEN-STEPPER IM EINKAUF & PROSPEKT, BRING!-BILD-TEILEN, HD-ZOOM,
+//      AUTOMATISCHE GERICHTSBILDER & FARBLICH ABGEGRENZTE GEWÜRZ-UPGRADES
+// ============================================================================
+
+function getCleanShopItemQtyLabel(item) {
+  if (!item) return '1×';
+  if (item.quantity && String(item.quantity).trim()) return String(item.quantity).trim();
+  const s = String(item.spec || '').trim();
+  if (!s || s === 'nach Bedarf' || /^Prospekt\s*S\./i.test(s) || /^Angebot:/i.test(s)) return '1×';
+  // Extrahiere führende Mengenangabe vor "·"
+  const firstPart = s.split('·')[0].trim();
+  return firstPart || '1×';
+}
+
+function stepQuantitySpecString(rawQtyOrSpec, delta) {
+  const s = String(rawQtyOrSpec || '').trim();
+  const parts = s.split('·').map((p) => p.trim()).filter(Boolean);
+  let lead = parts[0] || '1×';
+  const tail = parts.slice(1);
+
+  if (/^(nach Bedarf|Prospekt\s*S\.\d+|Angebot:)/i.test(lead)) {
+    if (/^(Prospekt|Angebot:)/i.test(lead)) tail.unshift(lead);
+    lead = '1×';
+  }
+
+  const m = lead.match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/);
+  if (!m) {
+    const nextNum = delta > 0 ? 2 : 1;
+    const newLead = `${nextNum}×`;
+    return { qtyOnly: newLead, fullSpec: [newLead, ...tail].join(' · ') };
+  }
+
+  let num = parseFloat(m[1].replace(',', '.')) || 1;
+  let unit = (m[2] || '×').trim() || '×';
+  const lowU = unit.toLowerCase();
+
+  if (lowU === 'g' || lowU === 'ml') {
+    const step = num <= 200 ? 50 : 100;
+    num = Math.max(50, Math.round((num + delta * step) * 10) / 10);
+  } else if (lowU === 'kg' || lowU === 'l' || lowU === 'liter') {
+    num = Math.max(0.25, Math.round((num + delta * 0.5) * 100) / 100);
+  } else {
+    num = Math.max(1, Math.round(num + delta));
+  }
+
+  const numStr = Number.isInteger(num) ? String(num) : String(num).replace('.', ',');
+  const sep = unit === '×' || unit === 'x' ? '' : ' ';
+  const newLead = `${numStr}${sep}${unit === 'x' ? '×' : unit}`;
+  return { qtyOnly: newLead, fullSpec: [newLead, ...tail].join(' · ') };
+}
+
+async function adjustShopItemQuantity(ids, delta, event = null) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const arr = Array.isArray(ids) ? ids : [ids];
+  const target = (state.shoppingList || []).find((i) => arr.includes(i.id));
+  if (!target) return;
+
+  const stepped = stepQuantitySpecString(target.spec || target.quantity || '1×', delta);
+  target.quantity = stepped.qtyOnly;
+  target.spec = stepped.fullSpec;
+  target.updatedAt = Date.now();
+
+  // Falls gebündelte Gruppe: überflüssige Duplikate auf das aktualisierte Haupt-Element konsolidieren
+  if (arr.length > 1) {
+    const extraIds = arr.filter((id) => id !== target.id);
+    if (extraIds.length > 0) {
+      recordDeletedShoppingIds(extraIds);
+      const rmSet = new Set(extraIds);
+      state.shoppingList = (state.shoppingList || []).filter((i) => !rmSet.has(i.id));
+    }
+  }
+
+  // Synchronisiere auch zugehörigen Prospekt-Pin, falls vorhanden
+  Object.values(state.brochurePins || {}).forEach((pinArr) => {
+    if (Array.isArray(pinArr)) {
+      pinArr.forEach((p) => {
+        if (p.shopItemId === target.id) p.quantity = stepped.qtyOnly;
+      });
+    }
+  });
+  saveBrochurePinsToStorage();
+
+  await saveShoppingList();
+  renderShoppingList();
+}
+
+async function editShopItemQuantityPrompt(ids, event = null) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const arr = Array.isArray(ids) ? ids : [ids];
+  const target = (state.shoppingList || []).find((i) => arr.includes(i.id));
+  if (!target) return;
+
+  const currentQty = getCleanShopItemQtyLabel(target);
+  const entered = prompt(`Menge für „${target.name}“ anpassen (z.B. 2×, 500 g, 3 Packungen):`, currentQty);
+  if (entered === null) return;
+  const cleanQty = entered.trim() || '1×';
+
+  const parts = String(target.spec || '').split('·').map((p) => p.trim()).filter(Boolean);
+  const metaTail = parts.filter((p, idx) => idx > 0 || /^(Prospekt\s*S\.|Angebot:)/i.test(p));
+  target.quantity = cleanQty;
+  target.spec = [cleanQty, ...metaTail].join(' · ');
+  target.updatedAt = Date.now();
+
+  if (arr.length > 1) {
+    const extraIds = arr.filter((id) => id !== target.id);
+    if (extraIds.length > 0) {
+      recordDeletedShoppingIds(extraIds);
+      const rmSet = new Set(extraIds);
+      state.shoppingList = (state.shoppingList || []).filter((i) => !rmSet.has(i.id));
+    }
+  }
+
+  await saveShoppingList();
+  renderShoppingList();
+  showToast(`📦 Menge auf „${cleanQty}“ aktualisiert`);
+}
+
+function stepPendingBrochureQuantity(delta) {
+  const inp = document.getElementById('brochurePinQtyInput');
+  const cur = inp ? inp.value : (state.activeBrochureReader?.pendingTap?.quantity || '1×');
+  const stepped = stepQuantitySpecString(cur, delta);
+  if (inp) inp.value = stepped.qtyOnly;
+  if (state.activeBrochureReader?.pendingTap) {
+    state.activeBrochureReader.pendingTap.quantity = stepped.qtyOnly;
+  }
+  saveBrochurePinAndAddToCart(true);
+}
+
+async function adjustBrochurePinQuantity(pinPageKey, pinId, delta) {
+  const pinList = state.brochurePins?.[pinPageKey];
+  const pin = Array.isArray(pinList) ? pinList.find((p) => p.id === pinId) : null;
+  if (!pin) return;
+  const stepped = stepQuantitySpecString(pin.quantity || '1×', delta);
+  pin.quantity = stepped.qtyOnly;
+  saveBrochurePinsToStorage();
+
+  if (pin.shopItemId) {
+    updateSavedBrochurePinAndShopItem(pinPageKey, pinId, pin.shopItemId, { quantity: stepped.qtyOnly });
+    await saveShoppingList();
+    renderShoppingList();
+  }
+  renderBrochureReaderModalContent();
+}
+
+async function shareShoppingListWithImagesToBring(clearAfter = false) {
+  const items = state.lastBringTransferItems && state.lastBringTransferItems.length > 0
+    ? state.lastBringTransferItems
+    : getProcessedShoppingList({ includeAllPantry: true }).filter((i) => !i.checked);
+  const textLines = items.map(formatCleanItemLineForBring).filter(Boolean).join('\n');
+
+  const files = [];
+  for (let i = 0; i < Math.min(items.length, 10); i++) {
+    const it = items[i];
+    if (!it?.imageUrl) continue;
+    try {
+      let blob = null;
+      if (it.imageUrl.startsWith('data:image/')) {
+        const res = await fetch(it.imageUrl);
+        blob = await res.blob();
+      } else if (/^https?:\/\//i.test(it.imageUrl)) {
+        const cleanNoProto = it.imageUrl.replace(/^https?:\/\//i, '');
+        const res = await fetch(`https://wsrv.nl/?url=${encodeURIComponent(cleanNoProto)}&w=600&output=jpg`);
+        if (res.ok) blob = await res.blob();
+      }
+      if (blob && blob.size > 200) {
+        const safeFileName = String(it.name || `artikel-${i + 1}`)
+          .replace(/[^a-zA-Z0-9äöüÄÖÜß_-]+/g, '_')
+          .slice(0, 36);
+        files.push(new File([blob], `${safeFileName}.jpg`, { type: 'image/jpeg' }));
+      }
+    } catch (_) {}
+  }
+
+  try {
+    if (navigator.share) {
+      const shareData = { title: 'KochTresor Einkauf', text: textLines };
+      if (files.length > 0 && (!navigator.canShare || navigator.canShare({ files }))) {
+        shareData.files = files;
+      }
+      await navigator.share(shareData);
+      if (clearAfter) {
+        await removeTransferredShoppingItemsAfterBring();
+      } else {
+        showToast('📲 Artikel + Bilder erfolgreich übergeben!');
+      }
+      return;
+    }
+  } catch (_) {}
+
+  await copyBringList(textLines);
+  if (clearAfter) {
+    await removeTransferredShoppingItemsAfterBring();
+  }
+}
+
+// ----------------------------------------------------------------------------
+// HOCHAUFLÖSENDER 3-STUFEN-ZOOM (PROSPEKTE, MARKIERTE ARTIKEL & GERICHTE)
+// ----------------------------------------------------------------------------
+function upgradeImageUrlToHighRes(url) {
+  if (!url || typeof url !== 'string') return '';
+  const u = url.trim();
+  if (u.startsWith('data:')) return u;
+  // KaufDA / Bonial Seiten & Angebote auf maximale 2800px zoomlarge-Auflösung heben
+  if (/content-media\.bonial\.biz/i.test(u)) {
+    const base = u.split('?')[0].replace(/\/(?:preview|normal|large)_page_(\d+)\./i, '/zoomlarge_page_$1.');
+    return `${base}?impolicy=zoomlarge`;
+  }
+  // Unsplash auf 1800px HD heben
+  if (/images\.unsplash\.com/i.test(u)) {
+    return u.replace(/([?&])w=\d+/i, '$1w=1800').replace(/([?&])q=\d+/i, '$1q=90');
+  }
+  // Chefkoch Bilder auf große Auflösung heben
+  if (/img\.chefkoch-cdn\.de/i.test(u)) {
+    return u.replace(/crop-\d+x\d+/i, 'crop-960x640');
+  }
+  return u;
+}
+
+function setLightboxZoomLevel(level) {
+  const num = Math.min(2, Math.max(0, parseInt(level, 10) || 0));
+  state.lightboxZoomLevel = num;
+  const wrap = document.getElementById('lightboxZoomContainer');
+  if (wrap) {
+    wrap.classList.toggle('zoomed', num === 1);
+    wrap.classList.toggle('zoomed-ultra', num === 2);
+  }
+  [0, 1, 2].forEach((idx) => {
+    const btn = document.getElementById(`lbZoomBtn${idx}`);
+    if (btn) {
+      btn.style.background = idx === num ? 'var(--primary)' : '';
+      btn.style.color = idx === num ? '#fff' : '';
+      btn.style.borderColor = idx === num ? 'var(--primary)' : '';
+    }
+  });
+}
+
+// ----------------------------------------------------------------------------
+// UNIVERSELLE GERICHTSBILDER (HOMEPAGE-PROXY + PASSENDE BILDQUELLEN FÜR ALLE WEGE)
+// ----------------------------------------------------------------------------
+function isGenericPlaceholderDishImg(url) {
+  if (!url || typeof url !== 'string') return true;
+  return /photo-1504674900247-0877df9cc836|photo-1556910103-1c02745aae4d|photo-1495521821757-a1efb6729352/i.test(url);
+}
+
+function getFallbackDishImageForTitle(title = '', category = '', ingredients = []) {
+  const text = `${title} ${category} ${(ingredients || []).map((i) => i?.name || '').join(' ')}`.toLowerCase();
+
+  const rules = [
+    { rx: /(pizza|flammkuchen)/, url: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(lasagne|auflauf|gratin|überbacken)/, url: 'https://images.unsplash.com/photo-1574894709920-11b28e7367e3?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(gnocchi|schupfnudel|spätzle)/, url: 'https://images.unsplash.com/photo-1551183053-bf91a1d81141?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(spaghetti|bolognese|carbonara|pasta|penne|rigatoni|tagliatelle|nudeln)/, url: 'https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(burger|sandwich|toast|panini|baguette|wrap|döner|shawarma)/, url: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(cevapcici|köfte|frikadelle|hackbällchen|grill|steak|spiess|spieß)/, url: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(lachs|forelle|kabeljau|zander|fisch|garnele|shrimp)/, url: 'https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(schnitzel|hähnchen|huhn|chicken|pute|geflügel|nuggets)/, url: 'https://images.unsplash.com/photo-1604908176997-125f25cc6f3d?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(curry|tikka|masala|asiatisch|wok|teriyaki|ramen|reis|risotto|couscous|bulgur)/, url: 'https://images.unsplash.com/photo-1455619452474-d2be8b1e70cd?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(suppe|eintopf|chili con|chili sin|gulasch|linsen)/, url: 'https://images.unsplash.com/photo-1547592166-23ac45744acd?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(salat|bowl|buddha|avocado|feta)/, url: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(kartoffel|pommes|wedges|bratkartoffel|rösti|airfryer)/, url: 'https://images.unsplash.com/photo-1518013431117-eb1465fa5752?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(pfannkuchen|pancake|waffel|kaiserschmarrn|crêpe|crepe|french toast)/, url: 'https://images.unsplash.com/photo-1567620905732-2d1ec7ab7445?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(kuchen|torte|muffin|brownie|keks|cookie|tiramisu|dessert|pudding)/, url: 'https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(omelett|rührei|frühstück|porridge|haferflocken|müsli)/, url: 'https://images.unsplash.com/photo-1525351484163-7529414344d8?auto=format&fit=crop&w=1000&q=85' },
+    { rx: /(hackfleisch|hack|rind|schwein|braten)/, url: 'https://images.unsplash.com/photo-1529692236671-f1f6cf9683ba?auto=format&fit=crop&w=1000&q=85' }
+  ];
+
+  for (const r of rules) {
+    if (r.rx.test(text)) return r.url;
+  }
+  return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=1000&q=85';
+}
+
+function handleRecipeImgError(imgEl, title = '', category = '') {
+  if (!imgEl) return;
+  const curSrc = imgEl.getAttribute('src') || '';
+  const triedProxy = imgEl.getAttribute('data-tried-proxy') === '1';
+
+  // 1. Versuch: Falls die Original-Homepage Hotlinking blockiert, lade das echte Homepage-Foto über wsrv.nl Bild-Proxy!
+  if (!triedProxy && /^https?:\/\//i.test(curSrc) && !/wsrv\.nl|images\.unsplash\.com/i.test(curSrc)) {
+    imgEl.setAttribute('data-tried-proxy', '1');
+    const cleanNoProto = curSrc.replace(/^https?:\/\//i, '');
+    imgEl.src = `https://wsrv.nl/?url=${encodeURIComponent(cleanNoProto)}&w=1000&output=jpg`;
+    return;
+  }
+
+  // 2. Versuch: Themenpassendes Gerichtsbild
+  imgEl.onerror = null;
+  imgEl.src = getFallbackDishImageForTitle(title, category);
+}
+
+async function resolveExternalDishImageAsync(recipeObj) {
+  if (!recipeObj || !recipeObj.title) return;
+  const cleanQuery = String(recipeObj.title)
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(schnell|einfach|gesund|low carb|high protein|ki|rezept|aus dem|mit|und|für|nach|art)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleanQuery || cleanQuery.length < 3) return;
+
+  let foundImg = '';
+
+  // Quelle 1: Wikimedia Commons echte Gerichtsfotos (CORS-frei, hohe Auflösung)
+  try {
+    const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(cleanQuery + ' food OR dish OR Gericht')}&gsrlimit=4&prop=imageinfo&iiprop=url&iiurlwidth=1000&format=json&origin=*`;
+    const wRes = await fetch(wikiUrl);
+    if (wRes.ok) {
+      const wJson = await wRes.json();
+      const pages = Object.values(wJson?.query?.pages || {});
+      for (const p of pages) {
+        const candidate = p?.imageinfo?.[0]?.thumburl || p?.imageinfo?.[0]?.url || '';
+        if (isLikelyDishImageUrl(candidate) && !/\.(pdf|tif|tiff|djvu|ogv|webm)(\?|$)/i.test(candidate)) {
+          foundImg = candidate;
+          break;
+        }
+      }
+    }
+  } catch (_) {}
+
+  // Quelle 2: TheMealDB (falls englischer/internationaler Begriff wie Lasagne, Curry, Teriyaki, Burger, Pancakes, Gnocchi)
+  if (!foundImg) {
+    try {
+      const mainKeyword = cleanQuery.split(' ')[0];
+      if (mainKeyword && mainKeyword.length >= 4) {
+        const mRes = await fetch(`https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(mainKeyword)}`);
+        if (mRes.ok) {
+          const mJson = await mRes.json();
+          const mealImg = mJson?.meals?.[0]?.strMealThumb || '';
+          if (isLikelyDishImageUrl(mealImg)) {
+            foundImg = mealImg;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (foundImg) {
+    const target = findRecipeById(recipeObj.id) || recipeObj;
+    if (target && (isGenericPlaceholderDishImg(target.imageUrl) || target.imageUrl === recipeObj.imageUrl)) {
+      target.imageUrl = foundImg;
+      target.updatedAt = Date.now();
+      await dbPut('recipes', target);
+      renderRecipes();
+      if (state.activeRecipeId === target.id && document.getElementById('detailModal')?.classList.contains('open')) {
+        await renderRecipeDetailModal(target);
+      }
+      broadcastSyncUpdate();
+    }
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 🌿 ALTERNATIVE GEWÜRZE & GESCHMACKS-UPGRADES (FARBLICH ABGEGRENZT)
+// ----------------------------------------------------------------------------
+function getAlternativeSpiceSuggestionsForRecipe(r) {
+  if (!r) return [];
+  const existingNames = (r.ingredients || []).map((i) => String(i?.name || '').toLowerCase()).join(' | ');
+  const text = `${r.title || ''} ${r.category || ''} ${existingNames}`.toLowerCase();
+
+  const customSaved = Array.isArray(r.altSpices) ? r.altSpices : [];
+  const candidates = [...customSaved];
+
+  const pushIfMissing = (name, amountHint, reason, checkToken) => {
+    if (existingNames.includes(checkToken.toLowerCase())) return;
+    if (candidates.some((c) => c.name.toLowerCase() === name.toLowerCase())) return;
+    candidates.push({ name, amountHint, reason });
+  };
+
+  if (/(hackfleisch|hack|cevapcici|gulasch|eintopf|chili|bolognese|rind|schwein)/.test(text)) {
+    pushIfMissing('Geräuchertes Paprikapulver (Pimentón)', '1 TL', 'Verleiht kräftiges Röstaroma & herzhafte Tiefe wie vom Grill', 'geräuchert');
+    pushIfMissing('Kreuzkümmel (Cumin, gemahlen)', '1/2 TL', 'Hebt den Eigengeschmack von Hackfleisch & Schmorgerichten warm hervor', 'kreuzkümmel');
+    pushIfMissing('Frischer Majoran oder Bohnenkraut', '1 TL', 'Macht deftige Pfannen & Eintöpfe aromatischer und bekömmlicher', 'majoran');
+  }
+  if (/(tomate|pasta|spaghetti|lasagne|gnocchi|pizza|italien|auflauf)/.test(text)) {
+    pushIfMissing('Chiliflocken oder Peperoncino', '1 Prise', 'Bringt angenehme Hintergrundwärme in fruchtige Tomaten- & Pastasaucen', 'chiliflocken');
+    pushIfMissing('Fenchelsamen (leicht zerstoßen)', '1/2 TL', 'Geheimtipp aus Italien für intensives Trattoria-Aroma', 'fenchelsamen');
+    pushIfMissing('Bio-Zitronenabrieb', '1/2 TL', 'Sorgt am Ende für lebendige Frische und hebt schwere Saucen', 'zitronenabrieb');
+  }
+  if (/(sahne|käse|schmand|frischkäse|kartoffel|gratin|cremig|suppe)/.test(text)) {
+    pushIfMissing('Frisch geriebene Muskatnuss / Muskatblüte', '1 Prise', 'Rundet Sahne-, Käse- und Kartoffelgerichte fein-nussig ab', 'muskat');
+    pushIfMissing('Bockshornkleeblätter (Kasuri Methi) oder Liebstöckel', '1/2 TL', 'Verstärkt das natürliche Umami in cremigen Saucen & Suppen', 'liebstöckel');
+  }
+  if (/(curry|asiatisch|teriyaki|reis|kokos|wok|hähnchen|chicken|lachs|fisch)/.test(text)) {
+    pushIfMissing('Frischer Ingwer & Limettenabrieb', '1 TL', 'Bringt belebende Frische und feine Schärfe ans Gericht', 'ingwer');
+    pushIfMissing('Koriandersaat (angeröstet & gemahlen)', '1/2 TL', 'Gibt warm-zitronige Würze ohne seifigen Geschmack', 'koriandersaat');
+    pushIfMissing('Geröstetes Sesamöl (zum Finish)', '1 TL', 'Ein paar Tropfen vor dem Servieren sorgen für intensives Nuss-Aroma', 'sesamöl');
+  }
+  if (/(pfannkuchen|pancake|waffel|kuchen|süß|dessert|frühstück|hafer)/.test(text)) {
+    pushIfMissing('Ceylon-Zimt & gemahlener Kardamom', '1/2 TL', 'Verwandelt klassische Teige in ein warm-duftendes Kaffeehaus-Erlebnis', 'kardamom');
+    pushIfMissing('Tonkabohne (fein gerieben) oder echte Bourbon-Vanille', '1 Prise', 'Sorgt für karamellig-feines Aroma auch mit weniger Zucker', 'tonka');
+  }
+
+  // Universelle Gourmet-Ergänzungen, falls noch weniger als 3 Vorschläge
+  pushIfMissing('Schwarzer Kampot-Pfeffer & grobes Meersalz-Finish', '1 Prise', 'Hebt kurz vor dem Servieren alle Einzelaromen spürbar an', 'kampot');
+  pushIfMissing('Geräuchertes Knoblauchpulver oder Röstzwiebel-Gewürz', '1/2 TL', 'Für rundes Umami-Aroma ohne scharfen Nachgeschmack', 'knoblauchpulver');
+
+  return candidates.slice(0, 4);
+}
+
+function renderAlternativeSpicesCardHtml(r) {
+  const spices = getAlternativeSpiceSuggestionsForRecipe(r);
+  if (!spices || spices.length === 0) return '';
+  const safeRecId = escapeHtml(r.id);
+  const safeRecTitle = escapeHtml(r.title || 'Rezept');
+
+  return `
+    <div class="alt-spices-card">
+      <div class="alt-spices-header">
+        <div class="alt-spices-title">
+          <span>🌿</span>
+          <span>Alternative Gewürze für mehr Geschmack</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:5px;">
+          <span class="alt-spices-badge">Optionales Upgrade</span>
+          <button type="button" id="aiSpiceUpgradeBtn" class="pill-btn" style="font-size:10.5px; padding:3px 8px; border-color:rgba(147,51,234,0.45); color:#9333ea;" onclick="generateAiSpiceUpgradesForRecipe('${safeRecId}')" title="Weitere speziell auf dieses Gericht abgestimmte Gewürz-Geheimtipps per KI vorschlagen">
+            ✨ KI-Tipp
+          </button>
+        </div>
+      </div>
+      <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">
+        Farblich abgegrenzt zu den Original-Zutaten oben – für ein noch intensiveres Geschmackserlebnis:
+      </div>
+      ${spices
+        .map((sp) => {
+          const safeName = escapeHtml(sp.name);
+          const safeAmt = escapeHtml(sp.amountHint || '1/2 TL');
+          return `
+            <div class="alt-spice-row">
+              <div style="min-width:0; flex:1;">
+                <div class="alt-spice-name">✨ ${safeName} <span style="font-weight:600; font-size:11px; opacity:0.85;">(${safeAmt})</span></div>
+                <div class="alt-spice-reason">${escapeHtml(sp.reason || '')}</div>
+              </div>
+              <div style="display:flex; gap:5px; flex-shrink:0;">
+                <button type="button" class="pill-btn" style="font-size:10.5px; padding:4px 8px;" onclick="adoptAlternativeSpiceIntoRecipe('${safeRecId}', ${JSON.stringify(sp.name).replace(/"/g, '&quot;')}, ${JSON.stringify(sp.amountHint || '1/2 TL').replace(/"/g, '&quot;')}, event)" title="Als farblich markiertes Gewürz-Upgrade ins Rezept aufnehmen">
+                  ＋ Rezept
+                </button>
+                <button type="button" class="pill-btn" style="font-size:10.5px; padding:4px 8px; background:#9333ea; color:#fff; border:none;" onclick="addAlternativeSpiceToShoppingList(${JSON.stringify(sp.name).replace(/"/g, '&quot;')}, ${JSON.stringify(sp.amountHint || '1×').replace(/"/g, '&quot;')}, ${JSON.stringify(r.title || 'Gewürz-Tipp').replace(/"/g, '&quot;')}, event)" title="Auf die Einkaufsliste setzen">
+                  🛒＋
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
+async function addAlternativeSpiceToShoppingList(spiceName, amountHint = '1×', recipeTitle = '', event = null) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  if (!Array.isArray(state.shoppingList)) state.shoppingList = [];
+  upsertShoppingListIngredient({
+    name: spiceName,
+    spec: amountHint || '1×',
+    recipeTitle: `🌿 Gewürz-Tipp (${recipeTitle || 'Rezept'})`
+  });
+  await saveShoppingList();
+  renderShoppingList();
+  showToast(`🌿 „${spiceName}“ zur Einkaufsliste hinzugefügt!`);
+}
+
+async function adoptAlternativeSpiceIntoRecipe(recipeId, spiceName, amountHint = '1/2 TL', event = null) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const r = findRecipeById(recipeId);
+  if (!r) return;
+  if (!Array.isArray(r.ingredients)) r.ingredients = [];
+  if (r.ingredients.some((i) => String(i?.name || '').toLowerCase() === String(spiceName).toLowerCase())) {
+    showToast(`✓ „${spiceName}“ steht bereits im Rezept`);
+    return;
+  }
+  r.ingredients.push({
+    amount: null,
+    unit: amountHint || '1/2 TL',
+    name: spiceName,
+    group: '🌿 Optionales Geschmacks-Upgrade',
+    isAltSpice: true
+  });
+  r.updatedAt = Date.now();
+  await dbPut('recipes', r);
+  await renderRecipeDetailModal(r);
+  broadcastSyncUpdate();
+  showToast(`🌿 „${spiceName}“ farblich abgegrenzt ins Rezept übernommen!`);
+}
+
+async function generateAiSpiceUpgradesForRecipe(recipeId) {
+  const r = findRecipeById(recipeId);
+  if (!r) return;
+  const btn = document.getElementById('aiSpiceUpgradeBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ KI...';
+  }
+  try {
+    const ingList = (r.ingredients || []).map((i) => i.name).join(', ');
+    const prompt =
+      `Empfiehl 3 außergewöhnlich leckere, alltagstaugliche alternative Gewürze oder Kräuter-Upgrades für das Gericht "${r.title}" (bisherige Zutaten: ${ingList}), die noch NICHT in den bisherigen Zutaten stehen und das Geschmackserlebnis deutlich heben. ` +
+      `Antworte NUR als JSON: {"spices": [{"name": "Gewürzname", "amountHint": "1/2 TL", "reason": "Kurze Erklärung des Geschmackseffekts auf Deutsch"}]}`;
+    const res = await callActiveAiJson(prompt);
+    if (res.ok && Array.isArray(res.data?.spices) && res.data.spices.length > 0) {
+      r.altSpices = res.data.spices.slice(0, 4);
+      r.updatedAt = Date.now();
+      await dbPut('recipes', r);
+      await renderRecipeDetailModal(r);
+      broadcastSyncUpdate();
+      showToast('🌿 Neue KI-Gewürz-Empfehlungen ergänzt!');
+      return;
+    }
+    showToast('ℹ️ Bitte im Familien-Konto einen kostenlosen KI-Key (z.B. Groq) hinterlegen für individuelle KI-Tipps.');
+  } catch (_) {}
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = '✨ KI-Tipp';
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 🔔 1-KLICK SUPABASE EDGE FUNCTION KOPIEREN (SPERRBILDSCHIRM-PUSH + BRING!-BILDER)
+// ----------------------------------------------------------------------------
+async function copySupabaseEdgePushCodeAndOpen() {
+  try {
+    let codeText = '';
+    try {
+      const r = await fetch('./supabase-edge-household-push.ts?v=54', { cache: 'no-store' });
+      if (r.ok) codeText = await r.text();
+    } catch (_) {}
+
+    if (!codeText || codeText.length < 200) {
+      showToast('Öffne Supabase Edge Functions – nutze die Datei supabase-edge-household-push.ts aus deinem Ordner.');
+      window.open('https://supabase.com/dashboard/project/esnaqpuqdgbgkmagfpky/functions', '_blank', 'noopener');
+      return;
+    }
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(codeText);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = codeText;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast('📋 Server-Code kopiert! In Supabase auf „Deploy a new function → Via Editor“ klicken, Name: household-push');
+  } catch (_) {}
+  window.open('https://supabase.com/dashboard/project/esnaqpuqdgbgkmagfpky/functions', '_blank', 'noopener');
+}
+
+// ============================================================================
+// v55: EIGENE UPDATE-CHRONIK SEITE IN DER APP (ALLE NEUERUNGEN ZUM NACHLESEN)
+//      WICHTIG: Jedes zukünftige Update wird hier oben in APP_UPDATES_CHANGELOG
+//      eingetragen und erscheint sofort automatisch in der App!
+// ============================================================================
+
+const APP_CURRENT_VERSION = 'v55';
+
+const APP_UPDATES_CHANGELOG = [
+  {
+    version: 'v55',
+    date: '12.12.2026',
+    title: 'Eigene Update-Chronik & „Was ist neu?“-Seite in der App',
+    items: [
+      {
+        cat: 'feature',
+        text: 'Eigene Update-Seite in der App: Über den Versions-Button oben im Header (z.B. „📋 v55“), im ＋-Menü oder im Familien-Konto können ab sofort alle Updates jederzeit gesammelt nachgelesen werden.'
+      },
+      {
+        cat: 'feature',
+        text: 'Suchfunktion & Kategorie-Filter (Funktionen, Design, Behoben, Sicherheit) zum schnellen Nachschlagen einzelner Neuerungen inkl. Direkt-Buttons zum Ausprobieren.'
+      },
+      {
+        cat: 'design',
+        text: 'Automatischer „Neu!“-Punkt am Versions-Abzeichen oben links, sobald eine neue App-Version geladen wurde.'
+      }
+    ]
+  },
+  {
+    version: 'v54',
+    date: '12.12.2026',
+    title: 'Wochentags-Abstimmung, Sperrbildschirm-Push, Hintergrund-Prospekt-KI, Bring!-Bilder & Gewürz-Upgrades',
+    items: [
+      {
+        cat: 'feature',
+        text: 'Familien-Abstimmung mit Wochentags-Wahl (Mo–So): Beim Swipen, im Rezept und im Wochenplan können Wochentage vorgeschlagen & abgestimmt werden – bei Einigung landet das Gericht direkt am Wunschtag.',
+        actionLabel: '📅 Zur Wochen-Abstimmung',
+        actionTab: 'planner'
+      },
+      {
+        cat: 'fix',
+        text: 'Swipe-Abstimmung korrigiert: „Daumen hoch (👍)“ beim gemeinsamen Swipen markiert das Gericht jetzt zuverlässig als Favorit (statt „abgewählt“) und zeigt es sofort im Wochenplan an.',
+        actionLabel: '💑 Swipen öffnen',
+        actionFn: 'swipe'
+      },
+      {
+        cat: 'feature',
+        text: 'Push-Benachrichtigungen jetzt auch bei „Daumen runter (👎)“, bei Tag-Vorschlägen sowie bei gesperrtem Handy-Display (Sperrbildschirm-Push über household-push).',
+        actionLabel: '🔔 Push-Status',
+        actionTab: 'household'
+      },
+      {
+        cat: 'feature',
+        text: 'Prospekt-Markierung mit Hintergrund-KI & Mengenangabe: Artikel antippen speichert sofort ohne Scroll-Sprung – du kannst direkt weiterblättern, während die KI im Hintergrund Name, Preis (auch Preiskästen ohne € & hochgestellte Cent-Ziffern) und ein 480×480-HD-Bild ergänzt.',
+        actionLabel: '🏷️ Zu den Prospekten',
+        actionTab: 'offers'
+      },
+      {
+        cat: 'feature',
+        text: 'Mengen im Reiter „🛒 Einkauf“ & bei Prospekt-Markierungen jederzeit per „− / Menge / ＋“ oder freier Eingabe anpassbar.',
+        actionLabel: '🛒 Zum Einkauf',
+        actionTab: 'shopping'
+      },
+      {
+        cat: 'feature',
+        text: 'Bring!-Übertragung verbessert: Übergibt alle Artikelnamen, Mengen, Preise sowie ausgeschnittene Prospekt- & Gerichtsbilder sauber formatiert an Bring!.'
+      },
+      {
+        cat: 'design',
+        text: 'Hochauflösender 3-Stufen-Zoom (100 % · 160/185 % HD · 240/265 % Ultra-HD) für gestochen scharfe Prospekte und Artikelbilder.'
+      },
+      {
+        cat: 'feature',
+        text: 'Automatische Gerichtsbilder auf allen Importwegen (Link, Online-Suche, KI, Foto, Eigenes Rezept) inkl. Hotlink-Proxy & externer Bildsuche.'
+      },
+      {
+        cat: 'feature',
+        text: 'Alternative Gewürze für mehr Geschmack: Violett-safranfarben abgegrenzte Gewürz-Empfehlungen unter den Original-Zutaten inkl. „✨ KI-Tipp“, „＋ Rezept“ und „🛒＋“.'
+      },
+      {
+        cat: 'security',
+        text: 'Supabase Security Advisor auf 0 Errors & 0 Warnings gebracht: Umstellung der RPC-Funktionen auf SECURITY INVOKER mit transaktionslokaler RLS-Policy.'
+      }
+    ]
+  },
+  {
+    version: 'v53',
+    date: '12.12.2026',
+    title: 'Freundliches „Warm-Creme & Basilikum“-Design, 4-Tab-Navigation, Swipe-Modus, Spracheingabe & Laufroute',
+    items: [
+      {
+        cat: 'design',
+        text: 'Neues helles Tages-Design „Warm-Creme & Basilikum“ als Standard + 1-Tipp Tag/Nacht-Schalter (🌙 / ☀️) oben im Header.'
+      },
+      {
+        cat: 'design',
+        text: 'Übersichtliche 4-Tab-Navigation unten (🍲 Rezepte, 📅 Woche, 🏷️ Angebote, 🛒 Einkauf), schwebender „＋“-Schnellbutton und Familien-Avatar (P·D) oben rechts.'
+      },
+      {
+        cat: 'feature',
+        text: 'Vollbild-Swipe-Abstimmung („💑 Gemeinsam swipen“): Rezeptkarten wie bei Tinder nach rechts (👍) oder links (👎) wischen.'
+      },
+      {
+        cat: 'feature',
+        text: '🎤 1-Klick-Spracheingabe in der Einkaufsliste: Gesprochene Sätze wie „Milch, zwei Packungen Butter und Bananen“ werden automatisch in einzelne Artikel zerlegt.'
+      },
+      {
+        cat: 'feature',
+        text: '🏪 Automatische Supermarkt-Laufroute im Einkauf (Obst & Gemüse → Backwaren → Fleisch/Fisch → Kühlregal → Vorrat → Tiefkühl).'
+      },
+      {
+        cat: 'feature',
+        text: '💶 Wochen-Spar-Ampel über dem Wochenplan zeigt sofort, bei welchem Händler sich der Wocheneinkauf am meisten lohnt.'
+      },
+      {
+        cat: 'security',
+        text: 'Rundum-RLS-Schutz für alle Tabellen im Supabase-Schema public + 1-Klick SQL-Kopierhilfe im Familien-Konto.'
+      }
+    ]
+  },
+  {
+    version: 'v52',
+    date: '11.12.2026',
+    title: 'Familien-Push-Benachrichtigungen & Smarte Ernährungs-Suche',
+    items: [
+      {
+        cat: 'feature',
+        text: 'Push-Benachrichtigungen im Haushalt, sobald ein neues Rezept hinzugefügt oder ein Gericht zur Abstimmung markiert wird.'
+      },
+      {
+        cat: 'feature',
+        text: 'Intelligente Schlagwort-Suche für Begriffe wie „gesund“, „eiweißreich“, „kalorienarm“, „Low Carb“, „schnell“ oder „Airfryer“ lokal & online.'
+      }
+    ]
+  },
+  {
+    version: 'v51',
+    date: '29.11.2026',
+    title: 'Kühlschrank-Foto → KI-Rezept, Portions-Skalierung im Text & Exakter Angebots-Abgleich',
+    items: [
+      {
+        cat: 'feature',
+        text: '📷 Kühlschrank-Innenraum fotografieren → KI erkennt vorhandene Lebensmittel und erstellt passende Rezeptvorschläge inkl. 👍/👎-Abstimmung.'
+      },
+      {
+        cat: 'feature',
+        text: 'Mengenangaben mitten im Zubereitungstext skalieren automatisch mit, wenn die Portionsgröße geändert wird (Temperaturen & Zeiten bleiben geschützt).'
+      },
+      {
+        cat: 'feature',
+        text: 'Im Wochenplaner eingestellte Portionen werden direkt in die Rezept-Details und den Kochmodus übernommen.'
+      },
+      {
+        cat: 'fix',
+        text: 'Präziser Lebensmittel-Abgleich: Spezifische Angebote wie „Cevapcici“ werden nicht mehr fälschlich allgemeinen „Hackfleisch“-Rezepten zugeordnet.'
+      },
+      {
+        cat: 'fix',
+        text: '1-Tipp-Prospekt-Artikel mit Vorschaubild in der Einkaufsliste & flüssiges horizontales Wischen unterhalb geöffneter Prospekte.'
+      }
+    ]
+  },
+  {
+    version: 'v49 – v50',
+    date: '28.11.2026',
+    title: 'Sofort-Updates auf GitHub Pages & Start-Stabilität',
+    items: [
+      {
+        cat: 'fix',
+        text: 'Service-Worker Auto-Update & „🔄 Update“-Button laden neue GitHub-Uploads sofort ohne alten Browser-Cache (alle Rezepte bleiben erhalten).'
+      },
+      {
+        cat: 'fix',
+        text: 'Initialisierungs-Reihenfolge (state / IndexedDB) beim App-Start abgesichert, damit kein Datenverlust oder Ladefehler auftreten kann.'
+      }
+    ]
+  },
+  {
+    version: 'v47 – v48',
+    date: '27.11.2026',
+    title: 'Mehrseitiger KaufDA-Prospekt-Reader, V-Markt, KI-Wochentage & VPN-sicherer Sync',
+    items: [
+      {
+        cat: 'feature',
+        text: 'Alle Einzelseiten aktueller Wochenprospekte (inkl. V-Markt, REWE, Lidl, Kaufland, Aldi, Edeka u.v.m.) direkt scharf in der App durchblättern.'
+      },
+      {
+        cat: 'feature',
+        text: 'Wochentage vor der KI-Wochenplanung frei auswählbar, Portionen pro Tag im Wochenplaner + direkte Online-Rezeptsuche im Planer.'
+      },
+      {
+        cat: 'feature',
+        text: 'Automatische Umrechnung von EL / TL in ml beim Bündeln gleicher Zutaten, Händler-Gruppierung bei Einkaufs-Deals & natürlichere Vorlesestimme im Kochmodus.'
+      },
+      {
+        cat: 'security',
+        text: 'VPN-sicherer Supabase-Haushalts-Sync über verschlüsselten Haushalts-Schlüssel & #Hash-Einladungslinks ohne Passwort-Popups.'
+      }
+    ]
+  }
+];
+
+function updateHeaderVersionBadge() {
+  const pill = document.getElementById('headerVersionBtn');
+  const dot = document.getElementById('headerVersionUnreadDot');
+  const txt = document.getElementById('headerVersionText');
+  const curBadge = document.getElementById('updatesCurrentVersionBadge');
+
+  let lastRead = '';
+  try {
+    lastRead = localStorage.getItem('kt_last_read_changelog_ver') || '';
+  } catch (_) {}
+  const hasUnread = lastRead !== APP_CURRENT_VERSION;
+
+  if (pill) pill.classList.toggle('has-unread', hasUnread);
+  if (dot) dot.style.display = hasUnread ? 'inline-block' : 'none';
+  if (txt) txt.textContent = hasUnread ? `🆕 ${APP_CURRENT_VERSION} · Neu` : `📋 ${APP_CURRENT_VERSION}`;
+  if (curBadge) curBadge.textContent = `Aktuell: ${APP_CURRENT_VERSION} (${APP_UPDATES_CHANGELOG.length} Updates)`;
+}
+
+function openAppUpdatesPage() {
+  switchTab('updates');
+}
+
+function markAppUpdatesReadAndRender() {
+  try {
+    localStorage.setItem('kt_last_read_changelog_ver', APP_CURRENT_VERSION);
+  } catch (_) {}
+  updateHeaderVersionBadge();
+  renderAppUpdatesPage();
+}
+
+function setAppUpdatesCategoryFilter(cat) {
+  state.updatesCategoryFilter = cat || 'all';
+  document.querySelectorAll('#updatesCategoryChips .chip').forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-ucat') === state.updatesCategoryFilter);
+  });
+  renderAppUpdatesPage();
+}
+
+function triggerUpdateItemQuickAction(actionTab, actionFn) {
+  if (actionFn === 'swipe') {
+    openSwipeVoteModal();
+    return;
+  }
+  if (actionTab) {
+    switchTab(actionTab);
+  }
+}
+
+function renderAppUpdatesPage() {
+  const container = document.getElementById('appUpdatesTimelineContainer');
+  if (!container) return;
+
+  const query = (document.getElementById('updatesSearchInput')?.value || '').trim().toLowerCase();
+  const activeCat = state.updatesCategoryFilter || 'all';
+
+  const catMeta = {
+    feature: { label: '✨ Neu', cls: 'cat-feature' },
+    design: { label: '🎨 Design', cls: 'cat-design' },
+    fix: { label: '🛠️ Behoben', cls: 'cat-fix' },
+    security: { label: '🛡️ Schutz', cls: 'cat-security' }
+  };
+
+  const filteredReleases = APP_UPDATES_CHANGELOG.map((rel, relIdx) => {
+    const matchingItems = (rel.items || []).filter((it) => {
+      if (activeCat !== 'all' && it.cat !== activeCat) return false;
+      if (!query) return true;
+      const hay = `${rel.version} ${rel.date} ${rel.title} ${it.text}`.toLowerCase();
+      return hay.includes(query);
+    });
+    return { ...rel, isLatest: relIdx === 0, matchingItems };
+  }).filter((rel) => rel.matchingItems.length > 0);
+
+  if (filteredReleases.length === 0) {
+    container.innerHTML = `
+      <div class="section-card" style="text-align:center; padding:22px 14px;">
+        <div style="font-size:26px; margin-bottom:6px;">🔎</div>
+        <div style="font-weight:800; font-size:13.5px;">Keine passenden Update-Einträge gefunden</div>
+        <div class="section-desc" style="margin-bottom:0;">Setze den Filter oder Suchbegriff zurück, um alle Versionen zu sehen.</div>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = filteredReleases
+    .map(
+      (rel) => `
+      <article class="update-release-card ${rel.isLatest ? 'latest-release' : ''}">
+        <div class="update-release-head">
+          <span class="update-ver-pill">${rel.isLatest ? '🚀 ' : '📦 '}${escapeHtml(rel.version)}${rel.isLatest ? ' · AKTUELL' : ''}</span>
+          <span class="update-date-label">📅 ${escapeHtml(rel.date)}</span>
+        </div>
+        <div class="update-release-title">${escapeHtml(rel.title)}</div>
+        <div class="update-items-list">
+          ${rel.matchingItems
+            .map((it) => {
+              const cm = catMeta[it.cat] || catMeta.feature;
+              const actionBtn =
+                it.actionLabel && (it.actionTab || it.actionFn)
+                  ? `<div style="margin-top:5px;">
+                       <button type="button" class="pill-btn" style="font-size:10.5px; padding:3px 9px;" onclick="triggerUpdateItemQuickAction('${escapeHtml(it.actionTab || '')}', '${escapeHtml(it.actionFn || '')}')">
+                         ${escapeHtml(it.actionLabel)} ↗
+                       </button>
+                     </div>`
+                  : '';
+              return `
+                <div class="update-item-row">
+                  <span class="update-type-tag ${cm.cls}">${cm.label}</span>
+                  <div style="flex:1; min-width:0;">
+                    <div>${escapeHtml(it.text)}</div>
+                    ${actionBtn}
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </article>
+    `
+    )
+    .join('');
+}
+
+
 
