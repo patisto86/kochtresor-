@@ -3025,6 +3025,532 @@ body.theme-dark .update-type-tag.cat-security {
   color: #93c5fd;
 }
 
+/* ============================================================================
+   v56: KOMPAKTERES, MODERNERES DESIGN, VOLLBILD-PROSPEKT-MODUS & HÄNDLER-LOGOS
+   ============================================================================ */
+
+/* Kompaktere Abstände & modernere Proportionen (25-30% mehr Inhalt sichtbar!) */
+.app-header {
+  padding: calc(5px + var(--safe-top)) 11px 6px;
+}
+
+.brand-logo {
+  width: 31px;
+  height: 31px;
+  border-radius: 9px;
+  font-size: 16px;
+}
+
+.brand-title {
+  font-size: 15px;
+}
+
+.app-content {
+  padding: 9px 11px calc(86px + var(--safe-bottom));
+}
+
+.section-card {
+  padding: 10px 12px;
+  margin-bottom: 9px;
+  border-radius: 14px;
+}
+
+.recipe-media {
+  height: 98px;
+}
+
+.recipe-body {
+  padding: 7px 9px;
+}
+
+.recipe-title {
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+.shop-item {
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border-radius: 11px;
+}
+
+.bottom-nav {
+  padding: 4px 8px calc(6px + var(--safe-bottom));
+}
+
+.nav-item {
+  padding: 4px 4px;
+  font-size: 10.5px;
+  gap: 2px;
+}
+
+.nav-item .nav-icon {
+  font-size: 18px;
+}
+
+.fab-quick-add {
+  width: 48px;
+  height: 48px;
+  font-size: 25px;
+  right: 12px;
+  bottom: calc(60px + var(--safe-bottom));
+}
+
+/* Einklappbare Werkzeug-Schublade im Einkaufs-Tab */
+.compact-tools-drawer summary.compact-tools-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+}
+
+.compact-tools-drawer summary.compact-tools-summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Echte Marken-Logos der Händler (inline SVG Badges, 0ms Ladezeit & gestochen scharf) */
+.retailer-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+}
+
+.retailer-brand-svg {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+
+.retailer-brand-svg.logo-sm {
+  width: 17px;
+  height: 17px;
+  border-radius: 4.5px;
+}
+
+.retailer-brand-svg.logo-lg {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+/* Vollbild-Modus für den Prospekt-Blätterkatalog */
+#brochureReaderModal.brochure-fullscreen-active .modal-header {
+  padding-top: calc(4px + var(--safe-top));
+  padding-bottom: 4px;
+}
+
+#brochureReaderModal.brochure-fullscreen-active #brochureReaderBody {
+  padding: 4px 4px calc(6px + var(--safe-bottom));
+  gap: 4px;
+}
+
+#brochureReaderModal.brochure-fullscreen-active .brochure-reader-toolbar,
+#brochureReaderModal.brochure-fullscreen-active #brochureBgAiBanner,
+#brochureReaderModal.brochure-fullscreen-active .brochure-hide-in-fs {
+  display: none !important;
+}
+
+#brochureReaderModal.brochure-fullscreen-active .brochure-reader-page-box {
+  height: calc(100dvh - 54px - var(--safe-top) - var(--safe-bottom));
+  max-height: none;
+  border-radius: 10px;
+  padding: 2px;
+}
+
+.brochure-fs-floating-bar {
+  display: none;
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  background: rgba(15, 23, 42, 0.86);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  padding: 4px 10px;
+  gap: 7px;
+  align-items: center;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+}
+
+#brochureReaderModal.brochure-fullscreen-active .brochure-fs-floating-bar {
+  display: inline-flex;
+}
+
+/* ============================================================================
+   v57: VORRATSKAMMER-TAB (PACKUNGSGRÖSSEN, FÜLLSTANDS-BALKEN & KOMPAKT 5-TABS)
+   ============================================================================ */
+.bottom-nav {
+  padding: 4px 4px calc(6px + var(--safe-bottom));
+  gap: 2px;
+}
+
+.nav-item {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 2px;
+  font-size: 9.8px;
+  letter-spacing: -0.15px;
+  white-space: nowrap;
+}
+
+.pantry-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.pantry-stat-box {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 7px 8px;
+  text-align: center;
+}
+
+.pantry-stat-val {
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--text);
+  line-height: 1.15;
+}
+
+.pantry-stat-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.pantry-item-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 9px 11px;
+  margin-bottom: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s ease;
+}
+
+.pantry-item-card.pantry-low {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
+.pantry-item-card.pantry-empty {
+  border-color: rgba(239, 68, 68, 0.55);
+  opacity: 0.92;
+}
+
+.pantry-pkg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.34);
+  color: #93c5fd;
+}
+
+body.theme-light .pantry-pkg-badge {
+  background: rgba(37, 99, 235, 0.1);
+  border-color: rgba(37, 99, 235, 0.28);
+  color: #1d4ed8;
+}
+
+.pantry-fill-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+.pantry-fill-bar {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.pantry-fill-ok {
+  background: linear-gradient(90deg, #16a34a, #22c55e);
+}
+
+.pantry-fill-low {
+  background: linear-gradient(90deg, #d97706, #f59e0b);
+}
+
+.pantry-fill-empty {
+  background: linear-gradient(90deg, #dc2626, #ef4444);
+}
+
+.push-ready-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 10px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  background: rgba(59, 130, 246, 0.1);
+}
+
+body.theme-light .pantry-stat-box,
+body.theme-light .pantry-item-card {
+  background: #ffffff;
+  border-color: rgba(120, 88, 56, 0.15);
+  box-shadow: 0 3px 12px rgba(105, 78, 48, 0.05);
+}
+
+body.theme-light .pantry-item-card.pantry-low {
+  border-color: rgba(217, 119, 6, 0.48);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.06), #ffffff);
+}
+
+body.theme-light .pantry-item-card.pantry-empty {
+  border-color: rgba(220, 38, 38, 0.45);
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.06), #ffffff);
+}
+
+/* ============================================================================
+   v58: HÄNDLER-STORY-RINGE, KOMPAKTER 7-TAGE-KALENDER & SCHWEBENDE TIMER-PILLE
+   ============================================================================ */
+
+/* 1. Händler-Story-Ringe im Angebote-Tab */
+.story-rings-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 6px 4px 8px;
+  margin-bottom: 8px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.story-rings-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.story-ring-item {
+  flex: 0 0 auto;
+  width: 58px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.story-ring-circle {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  padding: 2.5px;
+  background: linear-gradient(135deg, #16a34a, #e05a1e, #f59e0b);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  transition: transform 0.14s ease;
+  box-shadow: 0 3px 10px rgba(224, 90, 30, 0.2);
+}
+
+.story-ring-item:active .story-ring-circle {
+  transform: scale(0.92);
+}
+
+.story-ring-item.story-seen .story-ring-circle {
+  background: rgba(148, 163, 184, 0.38);
+  box-shadow: none;
+}
+
+.story-ring-item.story-active .story-ring-circle {
+  background: linear-gradient(135deg, var(--primary), #fb923c);
+  box-shadow: 0 0 0 2px rgba(224, 90, 30, 0.35);
+}
+
+.story-ring-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--bg-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.story-ring-inner .retailer-brand-svg {
+  width: 31px;
+  height: 31px;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.story-ring-new-dot {
+  position: absolute;
+  bottom: -1px;
+  right: -1px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #16a34a;
+  border: 2px solid var(--bg-card);
+}
+
+.story-ring-label {
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  max-width: 58px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+
+.story-ring-item.story-seen .story-ring-label {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+/* 2. Kompakte 7-Tage-Kalenderansicht (Mo–So auf einem Bildschirm ohne Scrollen) */
+.compact-week-row {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  margin-bottom: 5px;
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.compact-week-row.has-recipe {
+  border-color: rgba(21, 128, 61, 0.38);
+}
+
+.compact-week-row.is-today {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px rgba(224, 90, 30, 0.25);
+}
+
+.compact-week-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.compact-day-pill {
+  width: 34px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+.compact-week-row.is-today .compact-day-pill {
+  background: var(--primary);
+  color: #fff;
+}
+
+.compact-week-thumb {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+}
+
+.compact-week-body {
+  padding: 8px 9px 9px;
+  border-top: 1px dashed var(--border);
+  background: var(--bg-elevated);
+}
+
+/* 3. Schwebende Live-Timer-Pille außerhalb des Kochmodus */
+.floating-timer-pill {
+  position: fixed;
+  left: 12px;
+  bottom: calc(64px + var(--safe-bottom));
+  z-index: 54;
+  display: none;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100vw - 82px);
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #ffffff;
+  border: 1.5px solid rgba(224, 90, 30, 0.75);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(10px);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.floating-timer-pill.timer-urgent {
+  background: rgba(185, 28, 28, 0.96);
+  border-color: #fca5a5;
+  animation: pulseTimerUrgent 0.9s infinite alternate;
+}
+
+@keyframes pulseTimerUrgent {
+  from { transform: scale(1); }
+  to { transform: scale(1.03); }
+}
+
+body.theme-light .compact-week-row {
+  background: #ffffff;
+  border-color: rgba(120, 88, 56, 0.15);
+}
+
+body.theme-light .compact-week-body {
+  background: #f6f0e6;
+}
+
+
+
+
 
 
 

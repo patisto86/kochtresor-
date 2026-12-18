@@ -1,12 +1,32 @@
-const CACHE_NAME = 'kochtresor-v55';
+const CACHE_NAME = 'kochtresor-v58';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=55',
-  './app.js?v=55',
+  './styles.css?v=58',
+  './app.js?v=58',
   './manifest.json',
   './icon.svg'
 ];
+
+// Ausfallsichere Anzeige von System-Benachrichtigungen (funktioniert auf Android Chrome/Samsung & iOS Home-Screen PWA!)
+async function safeShowSwNotification(title, opts = {}) {
+  const safeTitle = title || '🍲 KochTresor Haushalt';
+  try {
+    await self.registration.showNotification(safeTitle, {
+      icon: './icon.svg',
+      badge: './icon.svg',
+      ...opts
+    });
+  } catch (_) {
+    try {
+      await self.registration.showNotification(safeTitle, {
+        body: opts.body || 'Neue Abstimmung oder neues Rezept im Haushalt!',
+        tag: opts.tag || 'kt-push-' + Date.now(),
+        data: opts.data || {}
+      });
+    } catch (_2) {}
+  }
+}
 
 // Hilfsfunktionen für IndexedDB im Service Worker (funktioniert auch bei geschlossener App!)
 function openSwIdb() {
@@ -107,7 +127,7 @@ async function checkSupabaseHouseholdEventsInBackground() {
       // Nur frische Ereignisse der letzten 48 Stunden anzeigen
       if (ev.ts && Date.now() - ev.ts > 48 * 3600 * 1000) continue;
 
-      await self.registration.showNotification(ev.title || '🍲 KochTresor Haushalt', {
+      await safeShowSwNotification(ev.title || '🍲 KochTresor Haushalt', {
         body: ev.body || 'Neues Rezept oder neue Abstimmung im Haushalt!',
         tag: ev.id,
         renotify: true,
@@ -115,7 +135,7 @@ async function checkSupabaseHouseholdEventsInBackground() {
         vibrate: [240, 100, 240, 100, 240],
         data: {
           recipeId: ev.recipeId || '',
-          targetTab: ev.targetTab || 'recipes'
+          targetTab: ev.targetTab || 'planner'
         }
       });
     }
@@ -172,7 +192,7 @@ self.addEventListener('push', (event) => {
         if (payload.id) {
           await markEventSeenInSw(payload.id);
         }
-        await self.registration.showNotification(payload.title || '🍲 KochTresor Haushalt', {
+        await safeShowSwNotification(payload.title || '🍲 KochTresor Haushalt', {
           body: payload.body || 'Es gibt Neuigkeiten in eurem Familien-Kochbuch!',
           tag: payload.id || 'kt-push-' + Date.now(),
           renotify: true,
@@ -180,7 +200,7 @@ self.addEventListener('push', (event) => {
           vibrate: [240, 100, 240, 100, 240],
           data: {
             recipeId: payload.recipeId || '',
-            targetTab: payload.targetTab || 'recipes'
+            targetTab: payload.targetTab || 'planner'
           }
         });
       } else {
