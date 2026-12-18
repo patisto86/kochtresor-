@@ -4,7 +4,7 @@
 
 const DB_NAME = 'KochTresorDB';
 const DB_VERSION = 1;
-const DATA_SCHEMA_VERSION = '2026-12-18-v58-pantry-choice-compact-week-story-timer';
+const DATA_SCHEMA_VERSION = '2026-12-18-v59-clean-utf8-nav-fix';
 const KT_VAPID_PUBLIC_KEY =
   'BDhJnK_INua7NYLBsl4xVbw4-3L-QaG2_wI7srG79DpIhq5n1z4lh0gloY6jiszYHeRYHjSdJC6adVukMmN39Ws';
 
@@ -10575,14 +10575,15 @@ async function downloadStandaloneAppFile() {
   try {
     showToast('📦 Erstelle eigenständige App-Datei zum direkten Download...');
     const [cssRes, jsRes] = await Promise.all([
-      fetch('./styles.css?v=56').then((r) => r.text()).catch(() => ''),
-      fetch('./app.js?v=56').then((r) => r.text()).catch(() => '')
+      fetch('./styles.css?v=59').then((r) => r.text()).catch(() => ''),
+      fetch('./app.js?v=59').then((r) => r.text()).catch(() => '')
     ]);
 
+    const safeJs = String(jsRes || '').replace(/<\/script>/gi, '<\\/script>');
     const currentDoc = document.documentElement.outerHTML;
     const standaloneHtml = currentDoc
       .replace(/<link rel="stylesheet" href="\.\/styles\.css[^"]*">/i, `<style>\n${cssRes}\n</style>`)
-      .replace(/<script src="\.\/app\.js[^"]*"><\/script>/i, `<script>\n${jsRes}\n</script>`);
+      .replace(/<script src="\.\/app\.js[^"]*"><\/script>/i, `<script>\n${safeJs}\n<` + `/script>`);
 
     const blob = new Blob([standaloneHtml], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -17569,9 +17570,24 @@ async function copySupabaseEdgePushCodeAndOpen() {
 //      eingetragen und erscheint sofort automatisch in der App!
 // ============================================================================
 
-const APP_CURRENT_VERSION = 'v58';
+const APP_CURRENT_VERSION = 'v59';
 
 const APP_UPDATES_CHANGELOG = [
+  {
+    version: 'v59',
+    date: '18.12.2026',
+    title: 'Hotfix: Reiter-Navigation & einzeilige 5-Reiter-Leiste repariert',
+    items: [
+      {
+        cat: 'fix',
+        text: 'Reiter-Klick-Blockade behoben: Unsichtbare Null-Bytes am Dateiende von app.js entfernt, die das Laden der App-Steuerung blockiert hatten – alle Reiter reagieren wieder sofort.'
+      },
+      {
+        cat: 'design',
+        text: 'Untere Navigationsleiste auf flexibles Einzeilen-Layout optimiert: Alle 5 Reiter (bzw. 4 Reiter bei ausgeblendeter Vorratskammer) sitzen exakt nebeneinander auf einer Höhe ohne Umbruch und ohne Überlappung mit dem ＋-Button.'
+      }
+    ]
+  },
   {
     version: 'v58',
     date: '18.12.2026',
@@ -18540,6 +18556,7 @@ async function savePantryState() {
   } catch (_) {}
   await dbPut('meta', { key: 'pantryItems', value: state.pantryItems });
   updatePantryLowNavBadge();
+  if (typeof renderHouseholdPantrySettingCard === 'function') renderHouseholdPantrySettingCard();
   broadcastSyncUpdate();
 }
 
@@ -19750,10 +19767,3 @@ function renderOffersStoryRingsBar() {
     })
     .join('');
 }
-
-
-
-
-
-
-                                                                                           

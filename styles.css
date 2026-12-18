@@ -3093,7 +3093,7 @@ body.theme-dark .update-type-tag.cat-security {
   height: 48px;
   font-size: 25px;
   right: 12px;
-  bottom: calc(60px + var(--safe-bottom));
+  bottom: calc(68px + var(--safe-bottom));
 }
 
 /* Einklappbare Werkzeug-Schublade im Einkaufs-Tab */
@@ -3198,6 +3198,10 @@ body.theme-dark .update-type-tag.cat-security {
    v57: VORRATSKAMMER-TAB (PACKUNGSGRÖSSEN, FÜLLSTANDS-BALKEN & KOMPAKT 5-TABS)
    ============================================================================ */
 .bottom-nav {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  grid-template-columns: none;
   padding: 4px 4px calc(6px + var(--safe-bottom));
   gap: 2px;
 }
@@ -3509,14 +3513,14 @@ body.theme-light .pantry-item-card.pantry-empty {
 
 /* 3. Schwebende Live-Timer-Pille außerhalb des Kochmodus */
 .floating-timer-pill {
-  position: fixed;
+  position: absolute;
   left: 12px;
-  bottom: calc(64px + var(--safe-bottom));
+  bottom: calc(70px + var(--safe-bottom));
   z-index: 54;
   display: none;
   align-items: center;
   gap: 7px;
-  max-width: calc(100vw - 82px);
+  max-width: calc(100% - 78px);
   padding: 7px 11px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.94);
