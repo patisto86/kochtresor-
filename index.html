@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="KochTresor" />
   <title>KochTresor – Gemeinsame Rezepte & Koch-App</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=60" />
+  <link rel="stylesheet" href="./styles.css?v=61" />
 </head>
 <body class="theme-light">
   <div id="toast" class="toast">Gespeichert!</div>
@@ -26,12 +26,15 @@
             <span id="statusText" class="brand-status-text">Synchronisiert</span>
             <button id="headerVersionBtn" type="button" class="version-changelog-pill" onclick="openAppUpdatesPage()" title="Alle App-Updates &amp; Neuerungen auf einer Seite nachlesen">
               <span id="headerVersionUnreadDot" class="version-unread-dot" style="display:none;"></span>
-              <span id="headerVersionText">📋 v60</span>
+              <span id="headerVersionText">📋 v61</span>
             </button>
           </div>
         </div>
       </div>
       <div class="header-actions">
+        <button id="headerQuickAddBtn" type="button" class="pill-btn header-pill-btn header-quickadd-btn" onclick="openQuickAddSheet()" title="Neues Rezept, Link, Kühlschrank-Foto oder Eigenes Gericht hinzufügen" aria-label="Schnell hinzufügen">
+          <span>＋</span>
+        </button>
         <button id="themeToggleBtn" class="pill-btn header-pill-btn" onclick="toggleAppTheme()" title="Tag-/Nacht-Design umschalten (Warm-Creme / Abend-Dunkel)">
           <span id="themeToggleIcon">🌙</span>
         </button>
@@ -95,15 +98,15 @@
           </div>
         </div>
 
-        <!-- Schnell-Aktionsleiste: Gemeinsam Swipen & Kühlschrank-KI -->
+        <!-- Schnell-Aktionsleiste: Gemeinsam Swipen & Kühlschrank-KI (passt einzeilig auf jedes Smartphone-Display!) -->
         <div class="home-quick-strip">
           <button type="button" class="home-quick-pill swipe-accent" onclick="openSwipeVoteModal()">
             <span>💑</span>
-            <span>Gemeinsam swipen</span>
+            <span>Swipen</span>
           </button>
           <button type="button" class="home-quick-pill" onclick="triggerQuickAddAction('fridge-photo')">
             <span>📷</span>
-            <span>Kühlschrank-Foto → KI</span>
+            <span>Kühlschrank-KI</span>
           </button>
           <button type="button" class="home-quick-pill" onclick="openQuickAddSheet()">
             <span>＋</span>
@@ -607,7 +610,7 @@
               type="text"
               class="text-input"
               style="padding:9px 12px; font-size:13.5px;"
-              placeholder="Angebot oder Zutat suchen (z.B. Hackfleisch, Butter, Lachs)..."
+              placeholder="Angebot oder Zutat suchen (z.B. Butter)..."
               oninput="onOfferSearchInputDebounced()"
               onkeydown="if(event.key==='Enter') executeLiveOfferSearch()"
             />
@@ -837,12 +840,13 @@
               type="text"
               class="search-input"
               style="padding:8px 10px 8px 33px; font-size:13px;"
-              placeholder="Vorrat durchsuchen (z.B. Reis, Zwiebeln, Milch)..."
+              placeholder="Vorrat suchen (z.B. Reis, Milch)..."
               oninput="onPantrySearchInputDebounced()"
             />
           </div>
           <div id="pantryCategoryChips" class="chip-row" style="margin-bottom:0;">
             <button type="button" class="chip active" data-pcat="all" onclick="setPantryCategoryFilter('all')">🥫 Alle</button>
+            <button type="button" class="chip" data-pcat="stocked" onclick="setPantryCategoryFilter('stocked')">✅ Vorrätig</button>
             <button type="button" class="chip" data-pcat="low" onclick="setPantryCategoryFilter('low')">⚠️ Fast leer / Leer</button>
             <button type="button" class="chip" data-pcat="Vorrat & Trocken" onclick="setPantryCategoryFilter('Vorrat & Trocken')">🌾 Trocken &amp; Nudeln/Reis</button>
             <button type="button" class="chip" data-pcat="Obst & Gemüse" onclick="setPantryCategoryFilter('Obst & Gemüse')">🧅 Obst &amp; Gemüse</button>
@@ -859,7 +863,7 @@
       <section id="tab-household" class="tab-view">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
           <button type="button" class="pill-btn" onclick="switchTab('recipes')">← Zu Rezepten</button>
-          <button type="button" class="pill-btn" style="border-color:rgba(224,90,30,0.45); color:var(--primary-light); font-weight:800;" onclick="openAppUpdatesPage()">📋 Alle App-Updates (v60) →</button>
+          <button type="button" class="pill-btn" style="border-color:rgba(224,90,30,0.45); color:var(--primary-light); font-weight:800;" onclick="openAppUpdatesPage()">📋 Alle App-Updates (v61) →</button>
         </div>
 
         <div id="householdPantrySettingCard" class="section-card" style="border-color:rgba(21,128,61,0.42);"></div>
@@ -965,7 +969,7 @@
         <div class="section-card" style="border-color:rgba(224,90,30,0.42);">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
             <div class="section-title" style="margin-bottom:0;">🆕 Was ist neu in KochTresor?</div>
-            <span id="updatesCurrentVersionBadge" class="validity-pill valid-active">Aktuell: v60</span>
+            <span id="updatesCurrentVersionBadge" class="validity-pill valid-active">Aktuell: v61</span>
           </div>
           <div class="section-desc" style="margin-bottom:9px;">
             Hier findest du <strong>alle App-Updates, neuen Funktionen, Design-Anpassungen und Fehlerbehebungen</strong> dauerhaft gesammelt auf einer eigenen Seite zum Nachlesen.
@@ -976,7 +980,7 @@
               id="updatesSearchInput"
               type="text"
               class="search-input"
-              placeholder="Updates durchsuchen (z.B. Bring, Prospekt, Push, Gewürze, Swipe)..."
+              placeholder="Updates durchsuchen (z.B. Prospekt, Vorrat)..."
               oninput="onUpdatesSearchInputDebounced()"
             />
           </div>
@@ -1262,6 +1266,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=60"></script>
+  <script src="./app.js?v=61"></script>
 </body>
 </html>

@@ -957,7 +957,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       }
     });
     navigator.serviceWorker
-      .register('./sw.js?v=56', { updateViaCache: 'none' })
+      .register('./sw.js?v=61', { updateViaCache: 'none' })
       .then((reg) => {
         reg.update().catch(() => {});
         registerBackgroundPeriodicSync(reg);
@@ -971,7 +971,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   if ('caches' in window) {
     caches.keys().then((keys) => {
-      keys.filter((k) => k !== 'kochtresor-v56').forEach((k) => caches.delete(k));
+      keys.filter((k) => k !== 'kochtresor-v61').forEach((k) => caches.delete(k));
     }).catch(() => {});
   }
 
@@ -2427,7 +2427,9 @@ async function openRecipeDetail(recipeId, overridePortions = null) {
   } else {
     state.activeScalePortions = resolvePlannedPortionsForRecipe(r);
   }
-  await renderRecipeDetailModal(r);
+  const detailBodyEl = document.getElementById('detailModalBody');
+  if (detailBodyEl) detailBodyEl.scrollTop = 0;
+  await renderRecipeDetailModal(r, false);
   const modal = document.getElementById('detailModal');
   if (!modal.classList.contains('open')) {
     pushAppHistoryState('detail', { recipeId: r.id });
@@ -2503,13 +2505,27 @@ async function markRecipeCookedToday(recipeId, overridePortions = null) {
   }
 }
 
-function toggleIngredientCheck(recipeId, ingIdx) {
+const _tapDebounceGuards = new Map();
+function isDuplicateRapidTap(guardKey, windowMs = 280) {
+  const now = Date.now();
+  const prev = _tapDebounceGuards.get(guardKey) || 0;
+  if (now - prev < windowMs) return true;
+  if (_tapDebounceGuards.size > 300) _tapDebounceGuards.clear();
+  _tapDebounceGuards.set(guardKey, now);
+  return false;
+}
+
+function toggleIngredientCheck(recipeId, ingIdx, event = null) {
+  if (event && event.target && event.target.closest && event.target.closest('.ing-shop-add-btn')) {
+    return;
+  }
   const key = `${recipeId}_${ingIdx}`;
+  if (isDuplicateRapidTap(`ingCheck::${key}`, 280)) return;
   state.checkedIngredients[key] = !state.checkedIngredients[key];
   const r = findRecipeById(recipeId);
   if (!r) return;
   if (document.getElementById('detailModal').classList.contains('open')) {
-    renderRecipeDetailModal(r);
+    renderRecipeDetailModal(r, true);
   }
   if (document.getElementById('cookModal').classList.contains('open')) {
     renderCookModeStep();
@@ -2534,8 +2550,9 @@ function suggestRandomRecipe() {
   showToast(`🎲 Vorschlag für heute: ${pick.title}!`);
 }
 
-async function renderRecipeDetailModal(r) {
+async function renderRecipeDetailModal(r, preserveScroll = true) {
   const container = document.getElementById('detailModalBody');
+  const prevScrollTop = preserveScroll && container ? container.scrollTop : 0;
   const basePortions = Number(r.portions) || 4;
   const targetPortions = state.activeScalePortions;
 
@@ -2631,7 +2648,7 @@ async function renderRecipeDetailModal(r) {
 
       return `
         ${groupHtml}
-        <li class="ing-item ${isChecked ? 'checked-ing' : ''}" onclick="toggleIngredientCheck('${r.id}', ${ingIdx})" style="${spiceRowStyle}">
+        <li class="ing-item ${isChecked ? 'checked-ing' : ''}" onclick="toggleIngredientCheck('${r.id}', ${ingIdx}, event)" style="${spiceRowStyle}">
           <div style="display:flex; align-items:center; flex:1; min-width:0;">
             <span class="ing-check-box">${isChecked ? '✓' : ''}</span>
             <div style="flex:1; min-width:0;">
@@ -2807,6 +2824,9 @@ async function renderRecipeDetailModal(r) {
       </button>
     </div>
   `;
+  if (preserveScroll && container && prevScrollTop > 0) {
+    container.scrollTop = prevScrollTop;
+  }
 }
 
 async function saveRecipeNotes(recipeId) {
@@ -3101,7 +3121,7 @@ function renderCookModeStep() {
               (si) => !si.checked && normalizeIngredientBaseKey(si.name) === normalizeIngredientBaseKey(ing.name)
             );
             return `
-              <li class="ing-item ${isChecked ? 'checked-ing' : ''}" onclick="toggleIngredientCheck('${r.id}', ${ingIdx})" style="cursor:pointer; align-items:center;">
+              <li class="ing-item ${isChecked ? 'checked-ing' : ''}" onclick="toggleIngredientCheck('${r.id}', ${ingIdx}, event)" style="cursor:pointer; align-items:center;">
                 <div style="display:flex; align-items:center; flex:1; min-width:0;">
                   <span class="ing-check-box">${isChecked ? '✓' : ''}</span>
                   <span>${escapeHtml(ing.name)}</span>
@@ -4043,7 +4063,11 @@ async function addRecipeToShoppingList(recipeId, event) {
 }
 
 async function addSingleIngredientToShoppingList(recipeId, ingIdx, event) {
-  if (event && event.stopPropagation) event.stopPropagation();
+  if (event) {
+    if (event.preventDefault) event.preventDefault();
+    if (event.stopPropagation) event.stopPropagation();
+  }
+  if (isDuplicateRapidTap(`ingShop::${recipeId}_${ingIdx}`, 300)) return;
   const r = findRecipeById(recipeId);
   if (!r || !r.ingredients || !r.ingredients[ingIdx]) return;
   if (!Array.isArray(state.shoppingList)) state.shoppingList = [];
@@ -10843,13 +10867,224 @@ function setLiveSearchSource(src) {
 }
 
 function searchOnlineFromHome() {
-  const homeQ = document.getElementById('homeSearchInput')?.value?.trim() || state.searchQuery || '';
+  const homeQ =
+    document.getElementById('homeSearchInput')?.value?.trim() ||
+    state.searchQuery ||
+    state.fridgeQuery ||
+    '';
   switchTab('import');
   setImportSubTab('web');
   const liveInp = document.getElementById('liveSearchInput');
   if (liveInp) {
     liveInp.value = homeQ || 'Gesund & Eiweißreich';
     executeLiveRecipeSearch();
+  }
+}
+
+// Gemeinsame Live-Online-Rezeptsuche für Vorratskammer & Supermarkt-Angebote (Chefkoch + Foodblogs)
+async function searchContextualOnlineRecipes(rawQuery, smartBadge = '') {
+  const cleanQ = String(rawQuery || '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[,;+]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleanQ) return [];
+
+  const tokens = cleanQ.split(' ').filter((w) => w.length >= 2);
+  const primaryQuery = tokens.slice(0, 3).join(' ');
+  const pairQuery = tokens.length >= 2 ? tokens.slice(0, 2).join(' ') : primaryQuery;
+  const tasks = [
+    searchChefkochLive(primaryQuery, smartBadge),
+    searchFoodblogsLive(pairQuery, smartBadge)
+  ];
+  if (pairQuery !== primaryQuery) {
+    tasks.push(searchChefkochLive(pairQuery, smartBadge));
+  }
+
+  const settled = await Promise.allSettled(tasks);
+  const combined = [];
+  const seenUrls = new Set();
+  settled.forEach((res) => {
+    if (res.status === 'fulfilled' && Array.isArray(res.value)) {
+      res.value.forEach((item) => {
+        const uKey = normalizeUrlForRecipeMatch(item.url);
+        if (uKey && !seenUrls.has(uKey)) {
+          seenUrls.add(uKey);
+          combined.push(item);
+        }
+      });
+    }
+  });
+  return combined.slice(0, 10);
+}
+
+function renderContextualOnlineResultsHtml(scope, results, isLoading = false, queryLabel = '') {
+  if (isLoading) {
+    return `
+      <div style="text-align:center; padding:12px 8px; font-size:12px; color:var(--text-muted);">
+        ⏳ Suche online bei Chefkoch &amp; Foodblogs nach passenden Gerichten für <strong>„${escapeHtml(queryLabel)}“</strong>...
+      </div>
+    `;
+  }
+  if (!Array.isArray(results) || results.length === 0) {
+    if (!queryLabel) return '';
+    return `
+      <div style="text-align:center; padding:10px 8px; font-size:11.5px; color:var(--text-muted);">
+        Keine Online-Treffer für „${escapeHtml(queryLabel)}“ – wähle oben 1–2 Hauptzutaten (z.B. <em>Reis Hähnchen</em> oder <em>Hackfleisch Nudeln</em>).
+      </div>
+    `;
+  }
+
+  return `
+    <div style="display:flex; flex-direction:column; gap:7px; margin-top:7px;">
+      ${results
+        .map((item, idx) => {
+          const alreadySaved = (state.recipes || []).some((r) => r.sourceUrl === item.url);
+          const btnId = `ctxOnlineAddBtn-${scope}-${idx}`;
+          return `
+            <div style="display:flex; gap:9px; align-items:center; padding:8px 9px; border-radius:11px; background:var(--bg-card); border:1px solid var(--border);">
+              <img
+                src="${escapeHtml(item.imageUrl)}"
+                alt="${escapeHtml(item.title)}"
+                referrerpolicy="no-referrer"
+                style="width:56px; height:56px; border-radius:9px; object-fit:cover; flex-shrink:0;"
+                onerror="this.src='https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=400&q=80'"
+              />
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:10px; font-weight:700; color:var(--primary-light);">
+                  ${escapeHtml(item.badgeIcon)} · ★ ${escapeHtml(String(item.rating || '4.8'))} · ⏱ ${item.prepTime || 25} Min
+                </div>
+                <div style="font-size:12.5px; font-weight:800; line-height:1.22; margin:2px 0 4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">
+                  ${escapeHtml(item.title)}
+                </div>
+                <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                  <button
+                    type="button"
+                    id="${btnId}"
+                    class="pill-btn"
+                    style="background:${alreadySaved ? 'var(--bg-elevated)' : 'var(--primary)'}; color:${alreadySaved ? 'var(--text)' : '#fff'}; border:none; font-size:10.5px; padding:4px 9px; font-weight:800;"
+                    onclick="importContextualOnlineRecipe('${escapeHtml(scope)}', ${idx})"
+                  >
+                    ${alreadySaved ? '✓ Öffnen' : '＋ 1:1 speichern'}
+                  </button>
+                  <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener" class="pill-btn" style="text-decoration:none; font-size:10px; padding:3px 8px; color:var(--text-muted);">
+                    Original ↗
+                  </a>
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
+async function importContextualOnlineRecipe(scope, idx) {
+  const list = scope === 'pantry' ? state.pantryOnlineResults : state.offersOnlineResults;
+  const item = Array.isArray(list) ? list[idx] : null;
+  if (!item) return;
+
+  const existing = (state.recipes || []).find((r) => r.sourceUrl === item.url);
+  if (existing) {
+    openRecipeDetail(existing.id);
+    return;
+  }
+
+  const btn = document.getElementById(`ctxOnlineAddBtn-${scope}-${idx}`);
+  if (btn) {
+    btn.textContent = '⏳ Lade...';
+    btn.disabled = true;
+  }
+
+  try {
+    const urlInput = document.getElementById('webImportUrl');
+    if (urlInput) {
+      urlInput.value = item.url;
+      await importFromWebsiteUrl();
+      if (scope === 'pantry') renderPantryTab();
+      else renderOffersTab();
+      const added = (state.recipes || []).find((r) => r.sourceUrl === item.url);
+      if (added) openRecipeDetail(added.id);
+    }
+  } catch (_) {
+    if (btn) {
+      btn.textContent = '＋ 1:1 speichern';
+      btn.disabled = false;
+    }
+  }
+}
+
+async function executePantryOnlineRecipeSearch(overrideQuery = '') {
+  const inp = document.getElementById('pantryOnlineQueryInput');
+  const defaultStockTerms = (state.pantryItems || [])
+    .filter((p) => (Number(p?.remainingAmount) || 0) > 0)
+    .slice(0, 2)
+    .map((p) => p.name)
+    .join(' ');
+  const query = String(overrideQuery || inp?.value || defaultStockTerms || 'Schnelles Pfannengericht').trim();
+  if (inp && overrideQuery) inp.value = query;
+  state.pantryOnlineLastQuery = query;
+  state.pantryOnlineLoading = true;
+  const resBox = document.getElementById('pantryOnlineResultsList');
+  if (resBox) {
+    resBox.innerHTML = renderContextualOnlineResultsHtml('pantry', [], true, query);
+  }
+  const results = await searchContextualOnlineRecipes(query, '🥫 Passend zum Vorrat');
+  state.pantryOnlineResults = results;
+  state.pantryOnlineLoading = false;
+  const freshBox = document.getElementById('pantryOnlineResultsList');
+  if (freshBox) {
+    freshBox.innerHTML = renderContextualOnlineResultsHtml('pantry', results, false, query);
+  }
+}
+
+function scrollToOrOpenPantryMatchingDishes() {
+  state.pantryDishesExpanded = true;
+  renderPantryTab();
+  setTimeout(() => {
+    const box = document.getElementById('pantryCookableRecipesBox');
+    if (box && box.scrollIntoView) {
+      box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    if (!Array.isArray(state.pantryOnlineResults) || state.pantryOnlineResults.length === 0) {
+      executePantryOnlineRecipeSearch();
+    }
+  }, 40);
+}
+
+async function executeOffersOnlineRecipeSearch(overrideQuery = '') {
+  const inp = document.getElementById('offersOnlineQueryInput');
+  const activeOffers = (state.offers || []).filter((o) => {
+    if (!isRetailerCurrentlyEnabled(o.retailer)) return false;
+    if (
+      state.selectedRetailer &&
+      state.selectedRetailer !== 'Alle' &&
+      state.selectedRetailer !== 'Passend-Einkauf' &&
+      state.selectedRetailer !== 'Passend-Rezepte' &&
+      state.selectedRetailer !== 'Passend'
+    ) {
+      return normalizeRetailerId(o.retailer) === state.selectedRetailer;
+    }
+    return true;
+  });
+  const topOfferWord =
+    (activeOffers[0]?.keywords && activeOffers[0].keywords[0]) ||
+    String(activeOffers[0]?.title || 'Hackfleisch').split(/[\s,()/-]+/)[0];
+  const query = String(overrideQuery || inp?.value || topOfferWord || 'Familienrezept').trim();
+  if (inp && overrideQuery) inp.value = query;
+  state.offersOnlineLastQuery = query;
+  state.offersOnlineLoading = true;
+  const resBox = document.getElementById('offersOnlineResultsList');
+  if (resBox) {
+    resBox.innerHTML = renderContextualOnlineResultsHtml('offers', [], true, query);
+  }
+  const results = await searchContextualOnlineRecipes(query, '🏷️ Angebots-Gericht');
+  state.offersOnlineResults = results;
+  state.offersOnlineLoading = false;
+  const freshBox = document.getElementById('offersOnlineResultsList');
+  if (freshBox) {
+    freshBox.innerHTML = renderContextualOnlineResultsHtml('offers', results, false, query);
   }
 }
 
@@ -11214,8 +11449,8 @@ async function downloadStandaloneAppFile() {
   try {
     showToast('📦 Erstelle eigenständige App-Datei zum direkten Download...');
     const [cssRes, jsRes] = await Promise.all([
-      fetch('./styles.css?v=60').then((r) => r.text()).catch(() => ''),
-      fetch('./app.js?v=60').then((r) => r.text()).catch(() => '')
+      fetch('./styles.css?v=61').then((r) => r.text()).catch(() => ''),
+      fetch('./app.js?v=61').then((r) => r.text()).catch(() => '')
     ]);
 
     const safeJs = String(jsRes || '').replace(/<\/script>/gi, '<\\/script>');
@@ -11360,20 +11595,20 @@ const ALL_RETAILERS_META = [
     label: 'Kaufland',
     slug: 'kaufland',
     kaufdaSlug: 'Kaufland',
-    contentId: 'b0206124-539f-4c4b-a8c8-1e71bc6a71e9',
+    contentId: '76f8846a-7623-42bf-b262-e4f71bb944dd',
     legacyId: '2501297942',
     cityUrl: 'https://www.kaufda.de/Augsburg/Kaufland/p-r2801',
     lat: '48.274',
     lng: '10.835',
-    kaufdaUrl: 'https://www.kaufda.de/contentViewer/static/b0206124-539f-4c4b-a8c8-1e71bc6a71e9?page=1',
-    brochureUrl: 'https://www.kaufda.de/contentViewer/static/b0206124-539f-4c4b-a8c8-1e71bc6a71e9?page=1',
+    kaufdaUrl: 'https://www.kaufda.de/contentViewer/static/76f8846a-7623-42bf-b262-e4f71bb944dd?page=1',
+    brochureUrl: 'https://www.kaufda.de/contentViewer/static/76f8846a-7623-42bf-b262-e4f71bb944dd?page=1',
     meinprospektUrl: 'https://www.meinprospekt.de/kaufland',
     officialBrochureUrl: 'https://filiale.kaufland.de/prospekte.html',
     coverUrl: 'https://content-media.bonial.biz/a2f7ec5b-c11a-4b69-bbdf-cd4df4701ba2/zoomlarge_page_0.jpg?impolicy=large',
     highResCoverUrl: 'https://content-media.bonial.biz/a2f7ec5b-c11a-4b69-bbdf-cd4df4701ba2/zoomlarge_page_0.jpg?impolicy=zoomlarge',
     brochureTitle: 'Kaufland „Hier bin ich richtig“ Wochenprospekt',
-    pages: '60 Seiten',
-    validText: 'Aktuelle Woche (Mo–Sa)'
+    pages: '124 Seiten',
+    validText: 'Aktuelle Woche (Do–Mi / Mo–Sa)'
   },
   {
     id: 'Netto',
@@ -11382,19 +11617,19 @@ const ALL_RETAILERS_META = [
     label: 'Netto',
     slug: 'netto-marken-discount-de',
     kaufdaSlug: 'Netto-Marken-Discount',
-    contentId: 'dd41fc4e-eb8e-40a5-840b-736745a67bbd',
+    contentId: 'a92f82cd-da0c-4122-b1ab-7c7fa7b0c8a7',
     legacyId: '2501323486',
     cityUrl: 'https://www.kaufda.de/Augsburg/Netto-Marken-Discount/p-r9',
     lat: '48.274',
     lng: '10.835',
-    kaufdaUrl: 'https://www.kaufda.de/contentViewer/static/dd41fc4e-eb8e-40a5-840b-736745a67bbd?page=1',
-    brochureUrl: 'https://www.kaufda.de/contentViewer/static/dd41fc4e-eb8e-40a5-840b-736745a67bbd?page=1',
+    kaufdaUrl: 'https://www.kaufda.de/contentViewer/static/a92f82cd-da0c-4122-b1ab-7c7fa7b0c8a7?page=1',
+    brochureUrl: 'https://www.kaufda.de/contentViewer/static/a92f82cd-da0c-4122-b1ab-7c7fa7b0c8a7?page=1',
     meinprospektUrl: 'https://www.meinprospekt.de/netto-marken-discount-de',
     officialBrochureUrl: 'https://www.netto-online.de/ueber-netto/Online-Prospekte.chtm',
     coverUrl: 'https://content-media.bonial.biz/f2359d23-e812-4661-b127-088c992c79d9/zoomlarge_page_0.jpg?impolicy=large',
     highResCoverUrl: 'https://content-media.bonial.biz/f2359d23-e812-4661-b127-088c992c79d9/zoomlarge_page_0.jpg?impolicy=zoomlarge',
-    brochureTitle: 'Netto Marken-Discount KaufDA Prospekt',
-    pages: '72 Seiten',
+    brochureTitle: 'Netto Marken-Discount Wochenprospekt',
+    pages: '79 Seiten',
     validText: 'Aktuelle Woche (Mo–Sa)'
   },
   {
@@ -12066,6 +12301,9 @@ function getDirectKaufdaBrochureViewerUrl(retailerOrOffer, page = 1) {
   }
 
   if (retMeta && retMeta.contentId) {
+    if (retMeta.brochureType === 'dynamic_brochure') {
+      return `https://www.kaufda.de/contentViewer/dynamic/${retMeta.contentId}`;
+    }
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
     return `https://www.kaufda.de/contentViewer/static/${retMeta.contentId}?page=${pageNum}`;
   }
@@ -12099,8 +12337,75 @@ function isBrochureDateExpired(validUntilStr) {
   if (!validUntilStr || !/\d{4}-\d{2}-\d{2}/.test(String(validUntilStr))) return false;
   const vu = new Date(validUntilStr);
   if (isNaN(vu.getTime())) return false;
-  // Ein Prospekt gilt als abgelaufen, sobald sein Endzeitpunkt mehr als 2 Stunden in der Vergangenheit liegt
-  return vu.getTime() < Date.now() - 2 * 3600 * 1000;
+  // Am Samstagabend enden viele Wochenprospekte bei KaufDA bereits um 18:00–20:00 UTC -> bis Samstag Mitternacht gültig halten!
+  const isSaturday = new Date().getDay() === 6;
+  const graceMs = (isSaturday ? 16 : 4) * 3600 * 1000;
+  return vu.getTime() < Date.now() - graceMs;
+}
+
+function isNonWeeklyCatalogBrochure(brochureLike, retailerId = '') {
+  if (!brochureLike) return false;
+  const rid = retailerId || brochureLike.id || '';
+  if (rid === 'dm' || brochureLike.brochureType === 'dynamic_brochure' || brochureLike.type === 'dynamic_brochure') {
+    return false;
+  }
+  const titleText = `${brochureLike.brochureTitle || ''} ${brochureLike.title || ''} ${brochureLike.publisherName || ''}`;
+  if (/(geschenkideen|spielwaren|spielzeug|netto-online|online-shop|onlineshop|reisen|mobilfunk|gartenkatalog)/i.test(titleText)) {
+    return true;
+  }
+  if (brochureLike.validFrom && brochureLike.validUntil) {
+    const vf = new Date(brochureLike.validFrom).getTime();
+    const vu = new Date(brochureLike.validUntil).getTime();
+    if (!isNaN(vf) && !isNaN(vu) && vu > vf && (vu - vf) / 86400000 > 16.5) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function scoreKaufdaBrochureCandidate(retailerId, pubName, title, validFrom, validUntil, pageCount = 0) {
+  if (pageCount < 2) return -9999;
+  const now = Date.now();
+  const isSaturday = new Date().getDay() === 6;
+  const graceMs = (isSaturday ? 16 : 4) * 3600 * 1000;
+
+  const vf = validFrom ? new Date(validFrom).getTime() : 0;
+  const vu = validUntil ? new Date(validUntil).getTime() : 0;
+  if (vu && !isNaN(vu) && vu < now - graceMs) return -9999;
+
+  let score = 0;
+  if (vf && vu && !isNaN(vf) && !isNaN(vu) && vu > vf) {
+    const durDays = (vu - vf) / 86400000;
+    if (durDays >= 3 && durDays <= 10.5) score += 140;
+    else if (durDays <= 16.5) score += 20;
+    else score -= 130;
+  } else {
+    score += 30;
+  }
+
+  const started = !vf || isNaN(vf) || vf <= now + 6 * 3600 * 1000;
+  if (started && (!vu || isNaN(vu) || vu >= now)) {
+    score += 110;
+  } else if (started && vu && vu >= now - graceMs) {
+    score += isSaturday ? 95 : -40;
+  } else if (vf && vf > now && vf <= now + 65 * 3600 * 1000) {
+    score += 75;
+  }
+
+  if (pageCount >= 35) score += 95;
+  else if (pageCount >= 16) score += 65;
+  else if (pageCount >= 5) score += 25;
+
+  if (/(hier bin ich richtig|aktuelle angebote|wochenprospekt|wochenangebote|dein markt|lidl lohnt sich|wir lieben lebensmittel|gutes f[üu]r alle|mehr f[üu]rs geld|wer g[üu]nstig will|echte vielfalt|hauptprospekt)/i.test(String(title || ''))) {
+    score += 110;
+  }
+  if (/(geschenkideen|spielwaren|spielzeug|netto-online|online-shop|onlineshop|reisen|mobilfunk|foto|k[üu]chen|gartenkatalog|mode)/i.test(String(title || ''))) {
+    score -= 190;
+  }
+  if (retailerId === 'Netto' && /netto-online/i.test(`${pubName || ''} ${title || ''}`)) {
+    score -= 220;
+  }
+  return score;
 }
 
 const BROCHURE_GENERIC_COVER_FALLBACK =
@@ -12141,10 +12446,18 @@ ALL_RETAILERS_META.forEach((meta) => {
   }
 });
 
-// Strenge Händler-Prüfung, damit z.B. bei ALDI Süd oder V-Markt niemals ein fremdes REWE-Prospekt übernommen wird
-function doesBrochureMatchRetailer(retailerId, pubText) {
-  if (!retailerId || !pubText) return true;
-  const s = String(pubText);
+// Strenge Händler-Prüfung, damit z.B. bei dm, ALDI Süd oder V-Markt niemals ein fremdes Prospekt (z.B. Rossmann) übernommen wird
+function doesBrochureMatchRetailer(retailerId, pubText, publisherNameOnly = '') {
+  if (!retailerId || (!pubText && !publisherNameOnly)) return true;
+  const s = String(pubText || '');
+  const pOnly = String(publisherNameOnly || '').trim();
+  if (retailerId === 'dm') {
+    const checkTarget = pOnly || s;
+    return /(^dm\b|\bdm-drogerie)/i.test(checkTarget) && !/rossmann/i.test(checkTarget);
+  }
+  if (retailerId === 'Netto' && /apotheke/i.test(pOnly || s)) {
+    return false;
+  }
   const patterns = {
     'REWE': /\brewe\b/i,
     'EDEKA': /\b(edeka|e\s*center)\b/i,
@@ -12159,7 +12472,7 @@ function doesBrochureMatchRetailer(retailerId, pubText) {
     'tegut': /\btegut\b/i,
     'HIT': /\bhit\b/i,
     'V-Markt': /\b(v-?markt|georg\s*jos\.?\s*kaes|v\s*baumarkt)\b/i,
-    'dm': /\bdm\b/i,
+    'dm': /(^dm\b|\bdm-drogerie)/i,
     'Rossmann': /\brossmann\b/i,
     'Mueller': /\bm[üu]ller\b/i,
     'Marktkauf': /\bmarktkauf\b/i,
@@ -12169,7 +12482,15 @@ function doesBrochureMatchRetailer(retailerId, pubText) {
     'OBI': /\bobi\b/i
   };
   const pat = patterns[retailerId];
-  return pat ? pat.test(s) : true;
+  if (pat) {
+    if (pOnly && !retailerId.startsWith('ALDI') && retailerId !== 'V-Markt' && retailerId !== 'EDEKA') {
+      return pat.test(pOnly);
+    }
+    return pat.test(s);
+  }
+  const cleanR = retailerId.toLowerCase().replace(/[^a-z0-9äöüß]+/g, '');
+  const cleanP = (pOnly || s).toLowerCase().replace(/[^a-z0-9äöüß]+/g, '');
+  return cleanR ? cleanP.includes(cleanR) : true;
 }
 
 // Berechnet den Gültigkeitszeitraum inkl. aktueller ISO-Kalenderwoche (KW)
@@ -12405,6 +12726,7 @@ async function autoRefreshBrochuresIfNeeded() {
         (!enabledSet || enabledSet.has(b.id)) &&
         (!b.contentId ||
           isBrochureDateExpired(b.validUntil) ||
+          isNonWeeklyCatalogBrochure(b, b.id) ||
           ((!Array.isArray(b.pageImageUrls) || b.pageImageUrls.length < 2) &&
             (!Array.isArray(b.pageUuids) || b.pageUuids.length < 2)))
     );
@@ -12543,9 +12865,58 @@ function applyNormalizedPagesToBrochureMeta(targetMeta, brochureData) {
 
   if (brochureData.contentId) {
     targetMeta.contentId = brochureData.contentId;
-    const directViewer = `https://www.kaufda.de/contentViewer/static/${brochureData.contentId}?page=1`;
+    targetMeta.brochureType = brochureData.type || targetMeta.brochureType || 'static_brochure';
+    const directViewer =
+      targetMeta.brochureType === 'dynamic_brochure'
+        ? `https://www.kaufda.de/contentViewer/dynamic/${brochureData.contentId}`
+        : `https://www.kaufda.de/contentViewer/static/${brochureData.contentId}?page=1`;
     targetMeta.kaufdaUrl = directViewer;
     targetMeta.brochureUrl = directViewer;
+  }
+  if (brochureData.title && String(brochureData.title).trim()) {
+    const cleanT = String(brochureData.title).trim();
+    const cleanLbl = String(targetMeta.label || targetMeta.id || '').trim();
+    targetMeta.rawBrochureTitle = cleanT;
+    targetMeta.brochureTitle = cleanT.toLowerCase().includes(cleanLbl.toLowerCase())
+      ? cleanT
+      : `${cleanLbl} „${cleanT}“`;
+  }
+  if (brochureData.publisherLogo && /^https?:\/\//i.test(String(brochureData.publisherLogo))) {
+    targetMeta.publisherLogoUrl = String(brochureData.publisherLogo);
+  }
+  if (Array.isArray(brochureData.alternateBrochures) && brochureData.alternateBrochures.length > 0) {
+    targetMeta.alternateBrochures = brochureData.alternateBrochures;
+  }
+  if (Array.isArray(brochureData.dynamicOffers) && brochureData.dynamicOffers.length > 0) {
+    if (!Array.isArray(state.offers)) state.offers = [];
+    const existingOfferKeys = new Set(
+      state.offers.map((o) => `${normalizeRetailerId(o.retailer)}|${String(o.title || '').toLowerCase()}`)
+    );
+    brochureData.dynamicOffers.forEach((doff) => {
+      if (!doff || !doff.title || !doff.price) return;
+      const rId = normalizeRetailerId(doff.retailer || targetMeta.id);
+      const dKey = `${rId}|${String(doff.title).toLowerCase()}`;
+      if (!existingOfferKeys.has(dKey)) {
+        existingOfferKeys.add(dKey);
+        state.offers.push({
+          id: doff.id || `off-dyn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          retailer: rId,
+          brand: doff.brand || targetMeta.label || rId,
+          title: doff.title,
+          price: doff.price,
+          oldPrice: '',
+          discount: '',
+          unitInfo: doff.unitInfo || 'Aktuelles KaufDA Angebot',
+          validUntil: 'Aktuelle Woche',
+          keywords: String(doff.title)
+            .toLowerCase()
+            .split(/[\s,()/-]+/)
+            .filter((w) => w.length >= 4),
+          imageUrl: doff.imageUrl || '',
+          brochureUrl: targetMeta.kaufdaUrl || targetMeta.brochureUrl || ''
+        });
+      }
+    });
   }
   targetMeta.pageImageUrls = normalizedPages;
   targetMeta.pages = `${normalizedPages.length} Seiten`;
@@ -12702,17 +13073,19 @@ async function fetchKaufdaViewerJson(targetUrl) {
 function extractCandidateBrochureIdsFromText(rawText) {
   const out = [];
   if (!rawText) return out;
-  // WICHTIG: Ignoriere Bild-Asset-UUIDs (content-media.bonial.biz/<uuid>/...), da diese KEINE Prospekt-contentIds sind!
-  const cleaned = String(rawText).replace(/https?:\/\/content-media\.bonial\.biz\/[^\s"'<>)]+/gi, ' ');
+  // WICHTIG: Ignoriere Bild- & Logo-Asset-UUIDs (content-media.bonial.biz / publisher-media.bonial.biz), da diese KEINE Prospekt-contentIds sind!
+  const cleaned = String(rawText)
+    .replace(/https?:\/\/content-media\.bonial\.biz\/[^\s"'<>)]+/gi, ' ')
+    .replace(/https?:\/\/publisher-media\.bonial\.biz\/[^\s"'<>)]+/gi, ' ');
   const regexes = [
-    /contentViewer\/static\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi,
+    /contentViewer\/(?:static|dynamic)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi,
     /"(?:contentId|brochureId|brochure_content_id)"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/gi,
     /\/brochures\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi,
     /\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/gi
   ];
   for (const rx of regexes) {
     let m;
-    while ((m = rx.exec(cleaned)) !== null && out.length < 18) {
+    while ((m = rx.exec(cleaned)) !== null && out.length < 22) {
       const id = m[1].toLowerCase();
       if (!out.includes(id)) out.push(id);
     }
@@ -12720,31 +13093,129 @@ function extractCandidateBrochureIdsFromText(rawText) {
   return out;
 }
 
-// Direkter Browser-Loader für KaufDA-Einzelseiten über /v1/brochures/<cid> UND /v1/brochures/<cid>/pages
+// Direkter Browser-Loader für KaufDA-Einzelseiten (/pages UND dynamic_brochure /section/<nr> wie bei dm!)
 async function fetchBrochurePagesDirectFromWeb(cid, lat = '48.274', lng = '10.835', expectedRetailerId = '') {
   if (!cid) return null;
   const metaTarget = `https://content-viewer-be.kaufda.de/v1/brochures/${encodeURIComponent(cid)}?partner=kaufda_web&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`;
   const pagesTarget = `https://content-viewer-be.kaufda.de/v1/brochures/${encodeURIComponent(cid)}/pages?partner=kaufda_web&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`;
 
-  // 1. Metadaten prüfen (Händler-Match & Gültigkeit)
+  // 1. Metadaten prüfen (Händler-Match, Typ, Logo & Gültigkeit)
   let title = '';
   let publisherName = '';
+  let publisherLogo = '';
+  let bType = 'static_brochure';
   let validFrom = '';
   let validUntil = '';
+  let sections = [];
+  let coverCandidates = [];
+
   const metaJson = await fetchKaufdaViewerJson(metaTarget);
   if (metaJson) {
     const content = metaJson?.content || metaJson;
     title = content?.title || '';
+    bType = content?.type || 'static_brochure';
     publisherName = content?.publisher?.name || '';
+    const pubImgs = Array.isArray(content?.publisher?.images) ? content.publisher.images : [];
+    publisherLogo =
+      pubImgs.find((im) => im && im.url && String(im.url).includes('128x128'))?.url ||
+      pubImgs[0]?.url ||
+      '';
     validFrom = content?.validFrom || content?.publishedFrom || '';
     validUntil = content?.validUntil || content?.publishedUntil || '';
+    sections = Array.isArray(content?.sections) ? content.sections : [];
+    coverCandidates = [content?.header?.image, content?.image].filter(
+      (u, idx, arr) => typeof u === 'string' && /^https?:\/\//i.test(u) && arr.indexOf(u) === idx
+    );
+
     if (expectedRetailerId && (publisherName || title)) {
-      if (!doesBrochureMatchRetailer(expectedRetailerId, `${publisherName} ${title}`)) {
+      if (!doesBrochureMatchRetailer(expectedRetailerId, `${publisherName} ${title}`, publisherName)) {
         return null;
       }
     }
     if (validUntil && isBrochureDateExpired(validUntil)) {
       return null;
+    }
+  }
+
+  // 1b. Spezialfall dynamic_brochure (z.B. dm-drogerie markt!): Lade echte Produktseiten aus /section/<nr>
+  if (bType === 'dynamic_brochure') {
+    const dynPages = [];
+    const dynamicOffers = [];
+    coverCandidates.forEach((imgUrl) => {
+      dynPages.push({
+        number: dynPages.length,
+        images: [
+          { url: imgUrl, size: '1600x1600' },
+          { url: imgUrl, size: '2800x2800' }
+        ],
+        offers: []
+      });
+    });
+
+    const sortedSecs = [...sections].sort((a, b) =>
+      /ern[äa]hrung|lebensmittel/i.test(a?.name || '') ? -1 : /ern[äa]hrung|lebensmittel/i.test(b?.name || '') ? 1 : 0
+    );
+
+    for (const sec of sortedSecs.slice(0, 4)) {
+      try {
+        const secTarget = `https://content-viewer-be.kaufda.de/v1/brochures/${encodeURIComponent(cid)}/section/${encodeURIComponent(String(sec.number))}?partner=kaufda_web&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`;
+        const secJson = await fetchKaufdaViewerJson(secTarget);
+        const blocks = Array.isArray(secJson?.content?.blocks) ? secJson.content.blocks : [];
+        for (const blk of blocks) {
+          for (const entry of blk?.contents || []) {
+            const oc = entry?.content;
+            if (!oc || !oc.image) continue;
+            const prod = (oc.products && oc.products[0]) || {};
+            const pName = prod.name || sec.name || 'Angebot';
+            const bName = prod.brandName || '';
+            const fullTitle =
+              bName && !String(pName).toLowerCase().includes(String(bName).toLowerCase())
+                ? `${bName} ${pName}`
+                : pName;
+            const deal = oc.deals && oc.deals[0];
+            const priceFmt =
+              deal && typeof deal.min === 'number' ? `${deal.min.toFixed(2).replace('.', ',')} €` : '';
+            const unitTxt = deal?.priceByBaseUnit || sec.name || '';
+            if (dynPages.length < 36) {
+              dynPages.push({
+                number: dynPages.length,
+                images: [
+                  { url: oc.image, size: '1600x1600' },
+                  { url: oc.image, size: '2800x2800' }
+                ],
+                offers: [{ title: fullTitle, price: priceFmt }]
+              });
+            }
+            if (dynamicOffers.length < 24 && priceFmt) {
+              dynamicOffers.push({
+                id: `off-dyn-${oc.id}`,
+                retailer: expectedRetailerId || publisherName,
+                brand: bName || publisherName,
+                title: fullTitle,
+                price: priceFmt,
+                unitInfo: unitTxt,
+                imageUrl: oc.image
+              });
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (dynPages.length >= 2) {
+      const score = scoreKaufdaBrochureCandidate(expectedRetailerId, publisherName, title, validFrom, validUntil, dynPages.length);
+      return {
+        score,
+        contentId: cid,
+        type: 'dynamic_brochure',
+        title,
+        publisherName,
+        publisherLogo,
+        validFrom,
+        validUntil,
+        pages: dynPages,
+        dynamicOffers
+      };
     }
   }
 
@@ -12759,10 +13230,15 @@ async function fetchBrochurePagesDirectFromWeb(cid, lat = '48.274', lng = '10.83
           ? pagesJson
           : [];
     if (pagesArr.length >= 2) {
+      const score = scoreKaufdaBrochureCandidate(expectedRetailerId, publisherName, title, validFrom, validUntil, pagesArr.length);
+      if (score < -1000) return null;
       return {
+        score,
         contentId: cid,
+        type: bType,
         title,
         publisherName,
+        publisherLogo,
         validFrom,
         validUntil,
         pages: pagesArr
@@ -13004,7 +13480,10 @@ function attachPinchZoomController(boxEl, stageEl, opts = {}) {
         lastTapY = changed.clientY;
       }
       if (typeof opts.onSingleTap === 'function') {
-        stageEl.dataset.suppressSyntheticClickUntil = String(Date.now() + 420);
+        const suppressUntil = Date.now() + 620;
+        state._suppressBrochureSyntheticClickUntil = suppressUntil;
+        stageEl.dataset.suppressSyntheticClickUntil = String(suppressUntil);
+        if (e.cancelable) e.preventDefault();
         opts.onSingleTap({ clientX: changed.clientX, clientY: changed.clientY, originalEvent: e });
       }
     }
@@ -13082,10 +13561,13 @@ async function openInteractiveBrochureReader(retailerId, initialPage = 1, event 
   modal.classList.add('open');
   pushAppHistoryState('brochure');
 
-  // Nutze bereits geladene aktuelle KW-Seiten sofort; ansonsten lade live alle Einzelseiten der aktuellen KW
+  // Nutze bereits geladene aktuelle KW-Wochenprospekt-Seiten sofort; falls es ein alter Sonderkatalog (z.B. Spielwaren/Online) war, frisch das echte Wochenprospekt laden!
   const initialHdPages = buildVerifiedHighResPagesForRetailer(retMeta);
   const alreadyFreshMultiPage =
-    initialHdPages.length >= 2 && retMeta.validUntil && !isBrochureDateExpired(retMeta.validUntil);
+    initialHdPages.length >= 2 &&
+    retMeta.validUntil &&
+    !isBrochureDateExpired(retMeta.validUntil) &&
+    !isNonWeeklyCatalogBrochure(retMeta, retMeta.id);
 
   state.activeBrochureReader = {
     retailerId: retMeta.id,
@@ -13147,6 +13629,47 @@ async function reloadActiveBrochureReaderLive() {
   reader.pages = [];
   renderBrochureReaderModalContent();
   await openInteractiveBrochureReader(reader.retailerId, (reader.pageIndex || 0) + 1);
+}
+
+async function switchActiveBrochureEdition(retailerId, targetContentId) {
+  const reader = state.activeBrochureReader;
+  if (!reader || !targetContentId || reader.contentId === targetContentId) return;
+  reader.loading = true;
+  reader.pageIndex = 0;
+  resetBrochureReaderZoomState(reader);
+  renderBrochureReaderModalContent();
+  const loc = state.userLocation || DEFAULT_USER_LOCATION;
+  const lat = retailerId === 'ALDI Nord' ? '52.52' : (loc.lat || '48.274');
+  const lng = retailerId === 'ALDI Nord' ? '13.41' : (loc.lng || '10.835');
+  try {
+    let loaded = null;
+    if (!/github\.io$/i.test(window.location.hostname || '')) {
+      const r = await fetch(`/api/kaufda-brochure?retailerId=${encodeURIComponent(retailerId)}&contentId=${encodeURIComponent(targetContentId)}&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
+      if (r.ok) {
+        const j = await r.json();
+        if (j && j.contentId === targetContentId) loaded = j;
+      }
+    }
+    if (!loaded) {
+      loaded = await fetchBrochurePagesDirectFromWeb(targetContentId, lat, lng, retailerId);
+    }
+    if (loaded && Array.isArray(loaded.pages) && loaded.pages.length >= 2) {
+      const prevAlternates = reader.retailerMeta.alternateBrochures;
+      applyNormalizedPagesToBrochureMeta(reader.retailerMeta, loaded);
+      if (prevAlternates) reader.retailerMeta.alternateBrochures = prevAlternates;
+      reader.contentId = targetContentId;
+      reader.pages = buildVerifiedHighResPagesForRetailer(reader.retailerMeta);
+      reader.directUrl = getDirectKaufdaBrochureViewerUrl(reader.retailerMeta, 1);
+      const titleEl = document.getElementById('brochureReaderHeaderTitle');
+      if (titleEl) {
+        const refreshedBadge = formatBrochureValidityBadge(reader.retailerMeta);
+        const logoHtml = getRetailerLogoSvgHtml(reader.retailerId || reader.retailerMeta.label, 'logo-sm');
+        titleEl.innerHTML = `${logoHtml} <span>${escapeHtml(reader.retailerMeta.label)} (${escapeHtml(refreshedBadge.shortBadge)})</span>`;
+      }
+    }
+  } catch (_) {}
+  reader.loading = false;
+  renderBrochureReaderModalContent();
 }
 
 function handleBrochurePageImageError(imgEl) {
@@ -13314,7 +13837,27 @@ function renderBrochureReaderModalContent() {
     ...retailerOffers.slice(0, 6).map((o) => ({ title: o.title, price: o.price }))
   ].slice(0, 8);
 
+  const altBrochures = Array.isArray(reader.retailerMeta?.alternateBrochures)
+    ? reader.retailerMeta.alternateBrochures.filter((ab) => ab && ab.contentId && ab.pageCount >= 2)
+    : [];
+  const editionSwitcherHtml =
+    altBrochures.length > 1
+      ? `<div class="brochure-horiz-scroll brochure-hide-in-fs" style="gap:5px; margin-bottom:5px;" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()">
+           ${altBrochures
+             .map((ab, abIdx) => {
+               const isCur = ab.contentId === (reader.contentId || reader.retailerMeta?.contentId);
+               const vfMs = ab.validFrom ? new Date(ab.validFrom).getTime() : 0;
+               const isUpcoming = vfMs > Date.now() + 3 * 3600 * 1000;
+               const shortTitle = String(ab.title || (abIdx === 0 ? 'Wochenprospekt' : 'Ausgabe')).slice(0, 26);
+               const pillPrefix = isUpcoming ? '🆕 Vorschau: ' : abIdx === 0 ? '📗 Wochenprospekt: ' : '📖 ';
+               return `<button type="button" class="pill-btn ${isCur ? 'active' : ''}" style="font-size:10.5px; padding:4px 9px; white-space:nowrap; ${isCur ? 'background:var(--accent); color:#fff; border-color:var(--accent); font-weight:800;' : ''}" onclick="switchActiveBrochureEdition('${escapeHtml(reader.retailerId)}', '${escapeHtml(ab.contentId)}')">${pillPrefix}${escapeHtml(shortTitle)} (${ab.pageCount} S.)</button>`;
+             })
+             .join('')}
+         </div>`
+      : '';
+
   bodyEl.innerHTML = `
+    ${editionSwitcherHtml}
     <div class="brochure-reader-toolbar">
       <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
         <button type="button" class="pill-btn" onclick="stepBrochureReaderPage(-1)" ${idx <= 0 ? 'disabled style="opacity:0.4;"' : ''}>
@@ -13351,9 +13894,9 @@ function renderBrochureReaderModalContent() {
       </div>
     </div>
 
-    <div id="brochureBgAiBanner" style="font-size:11px; color:#6ee7b7; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:9px; padding:5px 9px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; gap:6px;">
-      <span>${(state.bgBrochureAiJobsCount || 0) > 0 ? `⏳ <strong>KI liest ${state.bgBrochureAiJobsCount} Artikel im Hintergrund aus</strong> – einfach weiterblättern!` : `🤏 <strong>2-Finger-Zoom &amp; 1-Tipp-Markieren:</strong> Erneut auf markierten Artikel tippen hebt Markierung auf!`}</span>
-      ${pagePins.length > 0 ? `<span style="font-weight:800; white-space:nowrap;">${pagePins.length} Pin${pagePins.length > 1 ? 's' : ''}</span>` : ''}
+    <div id="brochureBgAiBanner" style="font-size:11px; color:#6ee7b7; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:9px; padding:5px 9px; margin-bottom:6px; min-height:30px; display:flex; justify-content:space-between; align-items:center; gap:6px; box-sizing:border-box;">
+      <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${(state.bgBrochureAiJobsCount || 0) > 0 ? `⏳ <strong>KI liest ${state.bgBrochureAiJobsCount} Artikel im Hintergrund aus</strong> – einfach weiterblättern!` : `🤏 <strong>2-Finger-Zoom &amp; 1-Tipp-Markieren:</strong> Erneut antippen hebt Markierung auf!`}</span>
+      ${pagePins.length > 0 ? `<span style="font-weight:800; white-space:nowrap; flex-shrink:0;">${pagePins.length} Pin${pagePins.length > 1 ? 's' : ''}</span>` : ''}
     </div>
 
     <div
@@ -13578,6 +14121,11 @@ function renderBrochureReaderModalContent() {
 }
 
 function onBrochureStageSyntheticClick(event) {
+  if (Number(state._suppressBrochureSyntheticClickUntil || 0) > Date.now()) {
+    if (event && event.preventDefault) event.preventDefault();
+    if (event && event.stopPropagation) event.stopPropagation();
+    return;
+  }
   const stageEl = document.getElementById('brochureTapStage');
   if (stageEl && Number(stageEl.dataset.suppressSyntheticClickUntil || 0) > Date.now()) {
     return;
@@ -13772,8 +14320,21 @@ async function onBrochurePageTap(event) {
   if (!state.brochurePins || typeof state.brochurePins !== 'object') state.brochurePins = {};
   if (!Array.isArray(state.brochurePins[pinPageKey])) state.brochurePins[pinPageKey] = [];
 
-  // Erneuter Tipp auf einen bereits markierten Artikel (oder direkt daneben) hebt die Markierung wieder auf!
-  const hitRadiusPct = 5.8 / Math.max(1, Math.sqrt(Number(reader.pinchScale) || 1));
+  // Schutz gegen synthetische Doppel-Events (Touch + Click innerhalb < 280ms an derselben Stelle)
+  const lastTap = state._lastBrochureTapGuard;
+  const nowTapTs = Date.now();
+  if (
+    lastTap &&
+    lastTap.pinPageKey === pinPageKey &&
+    nowTapTs - lastTap.ts < 280 &&
+    Math.hypot(lastTap.xPct - xPct, lastTap.yPct - yPct) < 4.5
+  ) {
+    return;
+  }
+  state._lastBrochureTapGuard = { pinPageKey, xPct, yPct, ts: nowTapTs };
+
+  // Erneuter Tipp auf einen bereits markierten Artikel (oder dessen Produktkachel daneben) hebt die Markierung wieder auf!
+  const hitRadiusPct = 10.5 / Math.max(1, Math.sqrt(Number(reader.pinchScale) || 1));
   const existingNearPin = state.brochurePins[pinPageKey].find(
     (p) => Math.hypot((Number(p.xPct) || 0) - xPct, (Number(p.yPct) || 0) - yPct) <= hitRadiusPct
   );
@@ -14242,6 +14803,7 @@ async function saveBrochurePinAndAddToCart(keepPanelOpen = false) {
 }
 
 function removeBrochurePin(pinPageKey, pinId) {
+  state._suppressBrochureSyntheticClickUntil = Date.now() + 380;
   if (!state.brochurePins || !Array.isArray(state.brochurePins[pinPageKey])) return;
   const removed = state.brochurePins[pinPageKey].find((p) => p.id === pinId);
   state.brochurePins[pinPageKey] = state.brochurePins[pinPageKey].filter((p) => p.id !== pinId);
@@ -14502,11 +15064,12 @@ function initSupermarketOffersState() {
   const allBase = typeof getAllAvailableRetailersMeta === 'function' ? getAllAvailableRetailersMeta() : ALL_RETAILERS_META;
   state.brochures = allBase.map((r) => ({ ...r }));
   try {
-    // Bereinige veraltete/defekte 1-Seiten-Caches aus früheren Versionen sofort
+    // Bereinige veraltete/defekte Caches & alte Spielwaren-/Rossmann-Zuordnungen aus früheren Versionen sofort
     localStorage.removeItem('kt_cached_brochures_v45');
     localStorage.removeItem('kt_cached_brochures_v17');
+    localStorage.removeItem('kt_cached_brochures_v48');
 
-    const cachedBrochures = localStorage.getItem('kt_cached_brochures_v48');
+    const cachedBrochures = localStorage.getItem('kt_cached_brochures_v61');
     if (cachedBrochures) {
       const parsedB = JSON.parse(cachedBrochures);
       if (Array.isArray(parsedB) && parsedB.length > 0) {
@@ -14516,17 +15079,21 @@ function initSupermarketOffersState() {
             (Array.isArray(found.pageImageUrls) && found.pageImageUrls.length >= 2) ||
             (Array.isArray(found.pageUuids) && found.pageUuids.length >= 2);
 
-          // Übernimm gecachte Prospekte NUR, wenn sie aus der aktuellen KW stammen und echte Mehrseiten-Daten haben!
-          if (!hasValidPages || !found.validUntil || isBrochureDateExpired(found.validUntil)) {
+          // Übernimm gecachte Prospekte NUR, wenn sie aus der aktuellen KW stammen, echte Mehrseiten-Daten haben & KEIN Sonderkatalog sind!
+          if (!hasValidPages || !found.validUntil || isBrochureDateExpired(found.validUntil) || isNonWeeklyCatalogBrochure(found, base.id)) {
             return { ...base };
           }
           const cid = found.contentId || base.contentId || '';
+          const bType = found.brochureType || base.brochureType || 'static_brochure';
           const directViewer = cid
-            ? `https://www.kaufda.de/contentViewer/static/${cid}?page=1`
+            ? bType === 'dynamic_brochure'
+              ? `https://www.kaufda.de/contentViewer/dynamic/${cid}`
+              : `https://www.kaufda.de/contentViewer/static/${cid}?page=1`
             : (base.cityUrl || base.kaufdaUrl || `https://www.kaufda.de/Geschaefte/${encodeURIComponent(base.kaufdaSlug || base.id)}`);
           return {
             ...base,
             ...found,
+            brochureType: bType,
             coverUrl: upgradeKaufdaPageImageUrl(found.coverUrl || base.coverUrl, false),
             highResCoverUrl: upgradeKaufdaPageImageUrl(found.highResCoverUrl || base.highResCoverUrl || base.coverUrl, true),
             contentId: cid,
@@ -14597,9 +15164,9 @@ function initSupermarketOffersState() {
 
 function saveOffersToCache() {
   try {
-    localStorage.setItem('kt_cached_offers_v48', JSON.stringify((state.offers || []).slice(0, 110)));
+    localStorage.setItem('kt_cached_offers_v48', JSON.stringify((state.offers || []).slice(0, 130)));
     if (state.brochures) {
-      localStorage.setItem('kt_cached_brochures_v48', JSON.stringify(state.brochures));
+      localStorage.setItem('kt_cached_brochures_v61', JSON.stringify(state.brochures));
     }
   } catch (_) {}
 }
@@ -15368,7 +15935,119 @@ function renderOffersTab() {
     }
   }
 
-  // Übersichtlich im 2-Spalten-Kachel-Raster, IMMER sauber nach Händler sortiert & gruppiert!
+  // Passende Gerichte (lokale Sammlung + direkte Online-Rezeptsuche) passend zu den gefilterten Angeboten anzeigen!
+  const matchedDishesMap = new Map();
+  filtered.forEach((off) => {
+    const ctx = getOfferMatchContext(off);
+    (ctx.matchingRecipes || []).forEach((rec) => {
+      if (!matchedDishesMap.has(rec.id)) {
+        matchedDishesMap.set(rec.id, { recipe: rec, offers: [] });
+      }
+      const entry = matchedDishesMap.get(rec.id);
+      if (!entry.offers.some((x) => x.id === off.id)) {
+        entry.offers.push(off);
+      }
+    });
+  });
+  const matchedDishesList = Array.from(matchedDishesMap.values()).sort(
+    (a, b) => b.offers.length - a.offers.length
+  );
+
+  const offerSearchChipTerms = [];
+  filtered.forEach((off) => {
+    const kw =
+      (Array.isArray(off.keywords) && off.keywords.find((k) => k && k.length >= 4 && !STOP_OFFER_WORDS_SET.has(k))) ||
+      String(off.title || '')
+        .split(/[\s,()/-]+/)
+        .find((w) => w.length >= 4 && !STOP_OFFER_WORDS_SET.has(w.toLowerCase()));
+    if (kw) {
+      const cleanKw = kw.charAt(0).toUpperCase() + kw.slice(1);
+      if (!offerSearchChipTerms.some((t) => t.toLowerCase() === cleanKw.toLowerCase()) && offerSearchChipTerms.length < 7) {
+        offerSearchChipTerms.push(cleanKw);
+      }
+    }
+  });
+  const defaultOffersOnlineQ = state.offersOnlineLastQuery || offerSearchChipTerms.slice(0, 2).join(' ') || q || 'Hackfleisch Pasta';
+  const fallbackOfferDishImg = 'https://images.unsplash.com/photo-1495521821757-a1efb6729352?auto=format&fit=crop&w=400&q=80';
+
+  sectionsHtml += `
+    <div class="section-card" style="padding:10px 11px; margin-bottom:10px; border-color:rgba(224,90,30,0.42);">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+        <div style="font-size:12.5px; font-weight:800;">
+          🍲 Passende Gerichte zu ${state.selectedRetailer && !state.selectedRetailer.startsWith('Passend') && state.selectedRetailer !== 'Alle' ? `${escapeHtml(state.selectedRetailer)}-Angeboten` : 'aktuellen Angeboten'} (${matchedDishesList.length})
+        </div>
+        <button type="button" class="pill-btn" style="font-size:10.5px; padding:3px 9px; background:var(--primary); color:#fff; border:none; font-weight:800;" onclick="executeOffersOnlineRecipeSearch()">
+          🔎 Online suchen
+        </button>
+      </div>
+      ${
+        matchedDishesList.length > 0
+          ? `<div class="recipe-carousel" style="gap:8px; padding-bottom:4px; margin-bottom:8px;">
+               ${matchedDishesList
+                 .slice(0, 10)
+                 .map(({ recipe: rec, offers: recOffs }) => {
+                   const dImg = isGenericPlaceholderDishImg(rec.imageUrl)
+                     ? getFallbackDishImageForTitle(rec.title, rec.category, rec.ingredients)
+                     : (rec.imageUrl || fallbackOfferDishImg);
+                   const topDeal = recOffs[0];
+                   return `
+                     <div style="flex:0 0 194px; width:194px; background:var(--bg-elevated); border:1px solid var(--border); border-radius:11px; padding:7px; cursor:pointer; display:flex; flex-direction:column; gap:5px;" onclick="openRecipeDetail('${escapeHtml(rec.id)}')">
+                       <div style="display:flex; gap:7px; align-items:center;">
+                         <img src="${escapeHtml(dImg)}" alt="${escapeHtml(rec.title)}" referrerpolicy="no-referrer" style="width:46px; height:46px; border-radius:8px; object-fit:cover; flex-shrink:0;" onerror="this.src='${fallbackOfferDishImg}'" />
+                         <div style="min-width:0; flex:1;">
+                           <div style="font-size:11.5px; font-weight:800; line-height:1.2; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(rec.title)}</div>
+                           <div style="font-size:10px; color:var(--accent); font-weight:800; margin-top:2px;">🏷️ ${recOffs.length} ${recOffs.length === 1 ? 'Angebot' : 'Angebote'}</div>
+                         </div>
+                       </div>
+                       ${
+                         topDeal
+                           ? `<div style="font-size:10px; color:var(--text-muted); display:flex; align-items:center; gap:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                                ${getRetailerLogoSvgHtml(topDeal.retailer, 'logo-sm')}
+                                <span style="overflow:hidden; text-overflow:ellipsis;">${escapeHtml(topDeal.title)} · <strong style="color:var(--accent);">${escapeHtml(topDeal.price)}</strong></span>
+                              </div>`
+                           : ''
+                       }
+                     </div>
+                   `;
+                 })
+                 .join('')}
+             </div>`
+          : `<div style="font-size:11.5px; color:var(--text-muted); margin-bottom:7px;">Noch kein lokales Rezept für diesen Angebots-Filter – finde direkt online passende Gerichte:</div>`
+      }
+      <div style="background:var(--bg-elevated); border:1px solid var(--border); border-radius:10px; padding:7px 8px;">
+        <div style="font-size:11px; font-weight:800; color:var(--primary-light); margin-bottom:5px;">🔎 Passende Gerichte online finden &amp; 1:1 übernehmen</div>
+        <div class="btn-row" style="gap:5px; margin-bottom:5px;">
+          <input
+            id="offersOnlineQueryInput"
+            type="text"
+            class="text-input"
+            style="flex:1; min-width:0; padding:6px 9px; font-size:12px;"
+            placeholder="Angebots-Zutat (z.B. Lachs, Hackfleisch, Cevapcici)..."
+            value="${escapeHtml(defaultOffersOnlineQ)}"
+            onkeydown="if(event.key==='Enter') executeOffersOnlineRecipeSearch()"
+          />
+          <button type="button" class="btn btn-primary" style="width:auto; padding:0 11px; font-size:11.5px; white-space:nowrap;" onclick="executeOffersOnlineRecipeSearch()">
+            🔍 Online
+          </button>
+        </div>
+        ${
+          offerSearchChipTerms.length > 0
+            ? `<div class="chip-row" style="margin-bottom:0;">
+                 ${offerSearchChipTerms
+                   .map(
+                     (term) =>
+                       `<button type="button" class="chip" style="font-size:10px; padding:2px 7px;" onclick="executeOffersOnlineRecipeSearch('${escapeHtml(term)}')">🏷️ ${escapeHtml(term)}</button>`
+                   )
+                   .join('')}
+               </div>`
+            : ''
+        }
+        <div id="offersOnlineResultsList">
+          ${renderContextualOnlineResultsHtml('offers', state.offersOnlineResults || [], Boolean(state.offersOnlineLoading), state.offersOnlineLastQuery || '')}
+        </div>
+      </div>
+    </div>
+  `;
   // Bei „Passend-Einkauf“ und „Passend-Rezepte“ stehen die Händler mit den meisten Treffern ganz oben.
   const allMerged = typeof getAllMergedBrochuresList === 'function' ? getAllMergedBrochuresList() : (state.brochures || ALL_RETAILERS_META);
   const enabledSetNow = typeof getEnabledRetailerIds === 'function' ? getEnabledRetailerIds() : null;
@@ -15463,6 +16142,7 @@ function isOfferMarkedOnShoppingList(off) {
 }
 
 async function addOfferToShoppingList(offerId) {
+  if (isDuplicateRapidTap(`offerShop::${offerId}`, 280)) return;
   const off = (state.offers || []).find((o) => o.id === offerId);
   if (!off) return;
   const offerItemName = `${off.title} (${off.retailer})`;
@@ -15594,7 +16274,13 @@ async function fetchLiveBrochureForRetailer(b) {
       if (res.ok) {
         const data = await res.json();
         const pubCheck = `${data?.publisherName || ''} ${data?.title || ''}`;
-        if (data && data.contentId && doesBrochureMatchRetailer(b.id, pubCheck) && !isBrochureDateExpired(data.validUntil)) {
+        if (
+          data &&
+          data.contentId &&
+          doesBrochureMatchRetailer(b.id, pubCheck, data?.publisherName || '') &&
+          !isBrochureDateExpired(data.validUntil) &&
+          !isNonWeeklyCatalogBrochure(data, b.id)
+        ) {
           const applied = applyNormalizedPagesToBrochureMeta(b, data);
           if (applied && applied.length >= 2) {
             persistUpdatedBrochure();
@@ -15605,22 +16291,10 @@ async function fetchLiveBrochureForRetailer(b) {
     } catch (_) {}
   }
 
-  // 2. Falls b.contentId bereits gesetzt ist, direkt alle Einzelseiten über /pages abrufen
-  if (b.contentId && !isBrochureDateExpired(b.validUntil)) {
-    const directExisting = await fetchBrochurePagesDirectFromWeb(b.contentId, lat, lng, b.id);
-    if (directExisting) {
-      const applied = applyNormalizedPagesToBrochureMeta(b, directExisting);
-      if (applied && applied.length >= 2) {
-        persistUpdatedBrochure();
-        return true;
-      }
-    }
-  }
-
-  // 3. Mehrstufiger Browser-Discovery-Abruf (Headless HTML via Jina umgeht KaufDA-WAF & bewahrt __NEXT_DATA__ contentIds!)
+  // 2. Mehrstufiger Browser-Discovery-Abruf: Sammle alle aktuellen Kandidaten des Händlers und bewerte sie nach Wochenprospekt-Score!
   const candidateIds = [];
 
-  // 3a. Schnellster & zuverlässigster Weg im Browser: Jina Headless HTML auf Händlerseite (bewahrt contentId & contentViewer-Links!)
+  // 2a. Jina Headless HTML auf Händlerseite (bewahrt contentId & contentViewer-Links!)
   const jinaHtmlUrls = [
     cityUrl,
     meinprospektUrl,
@@ -15628,7 +16302,7 @@ async function fetchLiveBrochureForRetailer(b) {
   ].filter((u, idx, arr) => Boolean(u) && arr.indexOf(u) === idx);
 
   for (const jUrl of jinaHtmlUrls) {
-    if (candidateIds.length >= 6) break;
+    if (candidateIds.length >= 12) break;
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 6500);
@@ -15646,8 +16320,8 @@ async function fetchLiveBrochureForRetailer(b) {
     } catch (_) {}
   }
 
-  // 3b. Falls Jina < 2 Kandidaten geliefert hat: zusätzlich KaufDA Slot-API & CORS-Fallback prüfen
-  if (candidateIds.length < 2) {
+  // 2b. KaufDA Slot-API & CORS-Fallback ergänzen
+  if (candidateIds.length < 4) {
     const slotApi = `https://www.kaufda.de/webapp/api/slots/brochureSearch?query=${encodeURIComponent(b.label || b.id)}&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`;
     try {
       const slotJson = await fetchKaufdaViewerJson(slotApi);
@@ -15658,7 +16332,7 @@ async function fetchLiveBrochureForRetailer(b) {
       }
     } catch (_) {}
   }
-  if (candidateIds.length < 2 && cityUrl) {
+  if (candidateIds.length < 3 && cityUrl) {
     try {
       const proxyHtml = await fetchUrlContentWithCorsFallback(cityUrl);
       if (proxyHtml) {
@@ -15668,23 +16342,33 @@ async function fetchLiveBrochureForRetailer(b) {
       }
     } catch (_) {}
   }
+  if (b.contentId && !candidateIds.includes(b.contentId.toLowerCase())) {
+    candidateIds.unshift(b.contentId.toLowerCase());
+  }
 
   const validBrochures = [];
-  for (const cid of candidateIds.slice(0, 14)) {
+  for (const cid of candidateIds.slice(0, 16)) {
     const webBrochure = await fetchBrochurePagesDirectFromWeb(cid, lat, lng, b.id);
     if (webBrochure && Array.isArray(webBrochure.pages) && webBrochure.pages.length >= 2) {
       validBrochures.push(webBrochure);
-      if (validBrochures.length >= 2) break;
+      if ((webBrochure.score || 0) >= 390 && validBrochures.length >= 2) break;
     }
   }
 
   if (validBrochures.length > 0) {
-    validBrochures.sort((x, y) => {
-      const ux = x.validUntil ? new Date(x.validUntil).getTime() : 0;
-      const uy = y.validUntil ? new Date(y.validUntil).getTime() : 0;
-      return uy - ux;
-    });
-    const applied = applyNormalizedPagesToBrochureMeta(b, validBrochures[0]);
+    validBrochures.sort(
+      (x, y) => (Number(y.score) || 0) - (Number(x.score) || 0) || (y.pages?.length || 0) - (x.pages?.length || 0)
+    );
+    const best = validBrochures[0];
+    best.alternateBrochures = validBrochures.slice(0, 3).map((vb) => ({
+      contentId: vb.contentId,
+      title: vb.title,
+      pageCount: vb.pages?.length || 0,
+      validFrom: vb.validFrom,
+      validUntil: vb.validUntil,
+      type: vb.type || 'static_brochure'
+    }));
+    const applied = applyNormalizedPagesToBrochureMeta(b, best);
     if (applied && applied.length >= 2) {
       persistUpdatedBrochure();
       return true;
@@ -16858,9 +17542,15 @@ const EXTRA_RETAILERS_CATALOG = [
     label: 'dm-drogerie markt',
     slug: 'dm-de',
     kaufdaSlug: 'dm-drogerie-markt',
-    cityUrl: 'https://www.kaufda.de/Augsburg/dm-drogerie-markt',
+    contentId: '8b5b8a99-d66e-4584-a252-0f1de857d590',
+    brochureType: 'dynamic_brochure',
+    coverUrl: 'https://content-media.bonial.biz/8b5b8a99-d66e-4584-a252-0f1de857d590/0edb601a-f835-3327-ab41-9698bffa7f0a.jpeg',
+    highResCoverUrl: 'https://content-media.bonial.biz/8b5b8a99-d66e-4584-a252-0f1de857d590/0edb601a-f835-3327-ab41-9698bffa7f0a.jpeg',
+    cityUrl: 'https://www.kaufda.de/Augsburg/dm-drogerie-markt/p-r909',
     meinprospektUrl: 'https://www.meinprospekt.de/dm-de',
-    brochureTitle: 'dm Aktuelle Angebote',
+    kaufdaUrl: 'https://www.kaufda.de/contentViewer/dynamic/8b5b8a99-d66e-4584-a252-0f1de857d590',
+    brochureUrl: 'https://www.kaufda.de/contentViewer/dynamic/8b5b8a99-d66e-4584-a252-0f1de857d590',
+    brochureTitle: 'dm „Aktuelle Angebote“ Prospekt',
     pages: 'Aktuelle KW',
     color: '#1d4ed8',
     validity: 'Mo – Sa'
@@ -18733,9 +19423,46 @@ async function copySupabaseEdgePushCodeAndOpen() {
 //      eingetragen und erscheint sofort automatisch in der App!
 // ============================================================================
 
-const APP_CURRENT_VERSION = 'v60';
+const APP_CURRENT_VERSION = 'v61';
 
 const APP_UPDATES_CHANGELOG = [
+  {
+    version: 'v61',
+    date: '20.12.2026',
+    title: 'Markieren ohne Sofort-Aufheben, Echte Wochenprospekte (Kaufland, Netto & dm), 1:1 Original-Händlerlogos, Vorrats-Entnahme & Online-Gerichte',
+    items: [
+      {
+        cat: 'fix',
+        text: 'Markieren auf dem Smartphone repariert: Ein Tipp auf einen Artikel (im Prospekt, Rezept oder bei Angeboten) bleibt zuverlässig markiert und hebt sich nicht mehr durch ein doppeltes Touch-Signal sofort wieder auf – erst ein echter zweiter Tipp entfernt die Markierung.'
+      },
+      {
+        cat: 'fix',
+        text: 'Echte Wochenprospekte für Kaufland, Netto & dm: Kaufland öffnet jetzt das echte Lebensmittel-Wochenprospekt („Hier bin ich richtig“) statt des Spielwarenkatalogs, Netto zeigt das aktuelle Marken-Discount-Wochenprospekt (inkl. Vorschau-Umschalter) statt netto-online, und dm lädt alle Live-Angebotsseiten aus dem dynamischen KaufDA-Prospekt.',
+        actionLabel: '🏷️ Prospekte öffnen',
+        actionTab: 'offers'
+      },
+      {
+        cat: 'design',
+        text: '100 % originale Händlerlogos: Statt nachgebildeter Vektor-Zeichnungen werden jetzt die offiziellen Original-Markenlogos aller 22 Händler direkt vom KaufDA/Bonial-CDN geladen (REWE, EDEKA, Lidl, ALDI Süd/Nord, Kaufland, Netto, PENNY., NORMA, Globus, tegut..., HIT, V-Markt, dm, ROSSMANN, Müller, Marktkauf, E center, Alnatura, Denns, Action, OBI).'
+      },
+      {
+        cat: 'feature',
+        text: 'Passende Gerichte + direkte Online-Suche: Sowohl in der Vorratskammer als auch bei den Supermarkt-Angeboten werden passende Rezepte aus eurer Sammlung gezeigt – inklusive direkter Live-Online-Suche (Chefkoch & Foodblogs) zum 1:1-Übernehmen.',
+        actionLabel: '🍲 Bei Angeboten testen',
+        actionTab: 'offers'
+      },
+      {
+        cat: 'feature',
+        text: 'Vorratskammer „Vorrätig“-Filter & direkte Mengen-/Packungsentnahme: Ein Klick auf „Vorrätig“ filtert sofort alle vorrätigen Lebensmittel. Auf jeder Vorratskarte lassen sich Packungseinheiten oder beliebige Entnahmemengen (z.B. −100 g, −250 g, −1 Stk., −½ Pack., −1 Pack. oder eigene Menge in g/kg/ml/L/Stk./Pack.) direkt abziehen.',
+        actionLabel: '🥫 Zur Vorratskammer',
+        actionTab: 'pantry'
+      },
+      {
+        cat: 'design',
+        text: 'Smartphone-Display ohne verdeckte Buttons oder abgeschnittene Schriften: Der ＋-Schnellbutton sitzt jetzt griffbereit oben im Header (überdeckt keine Karten-Buttons mehr) und alle Schnellleisten passen einzeilig auf 360–430 px Displays.'
+      }
+    ]
+  },
   {
     version: 'v60',
     date: '19.12.2026',
@@ -19209,165 +19936,80 @@ function renderAppUpdatesPage() {
 //      DIREKTE BRING!-BILD-ÜBERTRAGUNG (saveItemImage)
 // ============================================================================
 
-function getRetailerLogoSvgHtml(retailerNameOrId, sizeClass = '') {
+// Offizielle 1:1 Original-Markenlogos aller Händler direkt vom Bonial/KaufDA Publisher-CDN
+const OFFICIAL_RETAILER_LOGO_URLS = {
+  rewe: 'https://publisher-media.bonial.biz/publisher-logos/4f1b0687-1c9e-46a8-9545-526512ce8328.png?impolicy=128x128',
+  edeka: 'https://publisher-media.bonial.biz/publisher-logos/b87a04d1-49d6-4a1e-b9a8-37586e418707.jpg?impolicy=128x128',
+  ecenter: 'https://publisher-media.bonial.biz/publisher-logos/df6202ae-9105-46b7-9cfa-ce4a79ca4c20.png?impolicy=128x128',
+  lidl: 'https://publisher-media.bonial.biz/publisher-logos/c6c969cd-ef13-4e8e-bf1b-41953e4a48be.png?impolicy=128x128',
+  aldisued: 'https://publisher-media.bonial.biz/publisher-logos/28eddb73-9451-4c93-9227-2230341c9c8c.png?impolicy=128x128',
+  aldinord: 'https://publisher-media.bonial.biz/publisher-logos/c3d75280-7f54-4c34-85e6-192d378485d6.png?impolicy=128x128',
+  kaufland: 'https://publisher-media.bonial.biz/publisher-logos/5467d7a0-c808-4568-afeb-87b01b689796.png?impolicy=128x128',
+  netto: 'https://publisher-media.bonial.biz/publisher-logos/dc337b97-c63e-4ee8-a002-80bc88919ba1.png?impolicy=128x128',
+  penny: 'https://publisher-media.bonial.biz/publisher-logos/bd2d5598-655b-4989-a385-4f74139413c2.png?impolicy=128x128',
+  norma: 'https://publisher-media.bonial.biz/publisher-logos/d9d5b473-38a3-42b4-bce5-9ae7ff3dc663.png?impolicy=128x128',
+  globus: 'https://publisher-media.bonial.biz/publisher-logos/c143a3f3-3db5-46a6-ad4e-e60f5e575305.png?impolicy=128x128',
+  tegut: 'https://publisher-media.bonial.biz/publisher-logos/8c758bea-7491-4c86-a1e7-b36288b2ea93.png?impolicy=128x128',
+  hit: 'https://publisher-media.bonial.biz/publisher-logos/d688723b-e8a0-438b-b973-e4b41545729d.png?impolicy=128x128',
+  vmarkt: 'https://publisher-media.bonial.biz/publisher-logos/3dfeb2dc-def1-464b-83c6-b4f205faeb44.png?impolicy=128x128',
+  dm: 'https://publisher-media.bonial.biz/publisher-logos/54b1644b-0a2e-4d19-b936-73d6bc269c6d.png?impolicy=128x128',
+  rossmann: 'https://publisher-media.bonial.biz/publisher-logos/8e7bed0e-0e28-4ae2-90fd-e17a13929bc6.jpg?impolicy=128x128',
+  mueller: 'https://publisher-media.bonial.biz/publisher-logos/f48a3eb1-212f-4913-9345-f6bdfdd72d66.png?impolicy=128x128',
+  marktkauf: 'https://publisher-media.bonial.biz/publisher-logos/53e9cd8d-1f23-4a8b-a8e2-3afd2fef9e21.png?impolicy=128x128',
+  alnatura: 'https://publisher-media.bonial.biz/publisher-logos/23809aab-7eeb-4947-8a3e-dba720d80765.png?impolicy=128x128',
+  denns: 'https://publisher-media.bonial.biz/publisher-logos/b6901e40-92b2-46f3-990a-ed6f7bc08183.png?impolicy=128x128',
+  action: 'https://publisher-media.bonial.biz/publisher-logos/5416da38-7567-44f6-9ca9-008d9fa5dc29.png?impolicy=128x128',
+  obi: 'https://publisher-media.bonial.biz/publisher-logos/7f3a7518-f4ee-4ed9-aea7-5b26fc1ef835.jpg?impolicy=128x128'
+};
+
+function resolveOfficialRetailerLogoUrl(retailerNameOrId) {
   const raw = String(retailerNameOrId || '').trim();
   const low = raw.toLowerCase();
-  const nCls = sizeClass === 'sm' ? 'logo-sm' : sizeClass === 'lg' ? 'logo-lg' : sizeClass;
-  const cls = `retailer-brand-svg${nCls ? ' ' + nCls : ''}`;
+  if (!low) return '';
 
-  let svgInner = '';
-  if (low.includes('rewe')) {
-    // Original REWE Markenlogo: #CC071E Rot mit kräftiger geometrischer REWE-Wortmarke
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#cc071e"/>
-      <rect x="3" y="13" width="42" height="22" rx="3" fill="#cc071e"/>
-      <text x="24" y="29.5" text-anchor="middle" fill="#ffffff" font-family="'Arial Black','Helvetica Neue',Arial,sans-serif" font-weight="900" font-size="13.2" letter-spacing="-0.4">REWE</text>`;
-  } else if (low.includes('edeka')) {
-    // Original EDEKA Markenlogo: EDEKA-Gelb (#FEDD00) & Königsblau (#005CA9) mit gelbem E-Wappen + EDEKA-Schriftzug
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#fedd00"/>
-      <rect x="5" y="4" width="38" height="29" rx="4" fill="#005ca9"/>
-      <path d="M16 9 H33 V13.5 H21.5 V16.3 H31.5 V20.5 H21.5 V23.8 H33.2 V28.5 H16 Z" fill="#fedd00"/>
-      <text x="24" y="43" text-anchor="middle" fill="#005ca9" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="9.4" letter-spacing="0.4">EDEKA</text>`;
-  } else if (low.includes('lidl')) {
-    // Original Lidl Markenlogo: Blaues Quadrat (#0050AA), gelber Kreis (#FFF000) mit rotem Ring (#E60A14) & schrägem rotem i + Raute
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#0050aa"/>
-      <circle cx="24" cy="24" r="19" fill="#fff000" stroke="#e60a14" stroke-width="2.6"/>
-      <path d="M9.5 17.5 H13.8 V28.2 H18.2 V31.5 H9.5 Z" fill="#0050aa"/>
-      <g transform="translate(20.6,25.5) rotate(-18)">
-        <rect x="-2.1" y="-4.5" width="4.2" height="10.2" rx="0.6" fill="#e60a14"/>
-      </g>
-      <polygon points="20.6,13.2 23.4,16 20.6,18.8 17.8,16" fill="#e60a14"/>
-      <path d="M24.2 17.5 H29.5 C33.2 17.5 35.2 19.7 35.2 24.5 C35.2 29.2 33.2 31.5 29.5 31.5 H24.2 Z M28.1 20.6 V28.4 H29.3 C30.8 28.4 31.5 27.2 31.5 24.5 C31.5 21.8 30.8 20.6 29.3 20.6 Z" fill="#0050aa"/>
-      <path d="M36.2 17.5 H40.1 V28.2 H42.5 V31.5 H36.2 Z" fill="#0050aa"/>`;
-  } else if (low.includes('aldi') && (low.includes('süd') || low.includes('sued') || !low.includes('nord'))) {
-    // Original ALDI SÜD Wappen: Rot-Orange-Gelber 3D-Rahmen, dunkelblauer Schild (#001E62) & die 5 schrägen hellblauen A-Balken
-    svgInner = `
-      <rect width="48" height="48" rx="10" fill="#e30613"/>
-      <rect x="2.2" y="2.2" width="43.6" height="43.6" rx="8.2" fill="#f39200"/>
-      <rect x="4.2" y="4.2" width="39.6" height="39.6" rx="6.8" fill="#ffd200"/>
-      <rect x="6" y="6" width="36" height="36" rx="5.2" fill="#001e62"/>
-      <g fill="#00a0df">
-        <polygon points="12,28 20.5,10 23.6,10 15.1,28"/>
-        <polygon points="16.4,28 23.8,12.4 26.8,12.4 19.4,28"/>
-        <polygon points="20.8,28 26.8,15.4 29.7,15.4 23.7,28"/>
-        <polygon points="26.3,21.5 29.4,21.5 32.5,28 29.3,28"/>
-        <polygon points="28.7,16.8 31.6,16.8 36.8,28 33.7,28"/>
-      </g>
-      <text x="24" y="36.2" text-anchor="middle" fill="#ffffff" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="7.8" letter-spacing="0.5">ALDI</text>
-      <text x="24" y="41.2" text-anchor="middle" fill="#f39200" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="4.8" letter-spacing="0.8">SÜD</text>`;
-  } else if (low.includes('aldi')) {
-    // Original ALDI Nord Wappen: Weißer Schild mit blau-rotem Doppelrahmen & blau-weiß gestreiftem A-Signet
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#ffffff"/>
-      <rect x="2" y="2" width="44" height="44" rx="7.5" fill="none" stroke="#004494" stroke-width="2.6"/>
-      <rect x="5" y="5" width="38" height="38" rx="5.5" fill="none" stroke="#e30613" stroke-width="1.8"/>
-      <g fill="#009fe3">
-        <polygon points="13,29 21.5,10 24.8,10 16.3,29"/>
-        <polygon points="18.2,29 25.5,12.8 28.6,12.8 21.3,29"/>
-        <polygon points="25.5,18.5 28.8,18.5 34.5,29 31,29"/>
-      </g>
-      <rect x="14" y="24.2" width="19.5" height="3" fill="#004494"/>
-      <text x="24" y="39" text-anchor="middle" fill="#004494" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="8.6" letter-spacing="0.5">ALDI</text>`;
-  } else if (low.includes('kaufland')) {
-    // Original Kaufland Markenlogo: Weiß-rotes Emblem mit dem offiziellen 3-teiligen Kaufland-K-Quadrat
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#ffffff"/>
-      <rect x="1.8" y="1.8" width="44.4" height="44.4" rx="7.5" fill="none" stroke="#e10915" stroke-width="2.8"/>
-      <rect x="10" y="7.5" width="11.5" height="11.5" fill="#e10915"/>
-      <rect x="10" y="21.5" width="11.5" height="11.5" fill="#e10915"/>
-      <polygon points="23.5,20.2 36.5,7.5 36.5,16.5 29.2,20.2 36.5,24 36.5,33 23.5,20.2" fill="#e10915"/>
-      <text x="24" y="42.2" text-anchor="middle" fill="#e10915" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="7.8" letter-spacing="-0.2">Kaufland</text>`;
-  } else if (low.includes('netto')) {
-    // Original Netto Marken-Discount Logo: Gelb (#FFE500) mit roter Netto-Wortmarke & MARKEN-DISCOUNT Balken
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#ffe500"/>
-      <text x="24" y="26.5" text-anchor="middle" fill="#e30613" stroke="#ffffff" stroke-width="0.9" paint-order="stroke" font-family="'Arial Black',Impact,sans-serif" font-weight="900" font-style="italic" font-size="14.5">Netto</text>
-      <rect x="5" y="31.5" width="38" height="8.5" rx="2" fill="#e30613"/>
-      <text x="24" y="37.6" text-anchor="middle" fill="#ffe500" font-family="Arial,sans-serif" font-weight="900" font-size="5.2" letter-spacing="0.2">MARKEN-DISCOUNT</text>`;
-  } else if (low.includes('penny')) {
-    // Original PENNY. Logo: Penny-Rot (#CD1719), weiße Wortmarke PENNY + gelber Punkt auf der Grundlinie
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#cd1719"/>
-      <text x="21.8" y="29" text-anchor="middle" fill="#ffffff" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="10.4" letter-spacing="-0.3">PENNY</text>
-      <circle cx="42.5" cy="27.2" r="2.7" fill="#ffcc00"/>`;
-  } else if (low.includes('norma')) {
-    // Original NORMA Logo: Rot-Orange-Gelbe Discount-Streifen mit gelber NORMA-Blockmarke
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#f36f21"/>
-      <rect x="3" y="8" width="42" height="5" rx="1.5" fill="#fff200"/>
-      <rect x="3" y="13" width="42" height="22" rx="3" fill="#e30613"/>
-      <text x="24" y="28.5" text-anchor="middle" fill="#fff200" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-style="italic" font-size="10.4" letter-spacing="-0.2">NORMA</text>`;
-  } else if (low.includes('globus')) {
-    // Original Globus Logo: Grün (#00853E) & Orange (#F39200) Weltkugel-Bögen + weiße Globus-Wortmarke
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#00853e"/>
-      <circle cx="24" cy="17.5" r="9.5" fill="#f39200"/>
-      <ellipse cx="24" cy="17.5" rx="9.5" ry="4" fill="none" stroke="#ffffff" stroke-width="1.3"/>
-      <ellipse cx="24" cy="17.5" rx="4.2" ry="9.5" fill="none" stroke="#ffffff" stroke-width="1.3"/>
-      <text x="24" y="39.5" text-anchor="middle" fill="#ffffff" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="10.6">Globus</text>`;
-  } else if (low.includes('tegut')) {
-    // Original tegut... Logo: Terrakotta-Orange (#E94E1B) Kasten mit weißer kursiver Schrift + drei Punkten
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#e94e1b"/>
-      <text x="24" y="29" text-anchor="middle" fill="#ffffff" font-family="Georgia,'Times New Roman',serif" font-weight="900" font-style="italic" font-size="12.6">tegut...</text>`;
-  } else if (low.includes('hit')) {
-    // Original HIT Logo: Rotes Schild (#E30613) mit gelb umrandeter 3D-Blockschrift HIT
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#e30613"/>
-      <rect x="4" y="10" width="40" height="28" rx="5" fill="#b8000c" stroke="#ffed00" stroke-width="2.2"/>
-      <text x="24" y="30.5" text-anchor="middle" fill="#ffffff" stroke="#ffed00" stroke-width="0.8" paint-order="stroke" font-family="'Arial Black',Impact,sans-serif" font-weight="900" font-style="italic" font-size="17.5">HIT</text>`;
-  } else if (low.includes('v-markt') || low.includes('vmarkt')) {
-    // Original V-Markt Logo: Grün (#007A3D) mit markantem gelbem V & V-MARKT Unterzeile
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#007a3d"/>
-      <path d="M12 9.5 L24 31 L36 9.5" stroke="#ffed00" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-      <text x="24" y="42.5" text-anchor="middle" fill="#ffffff" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="7.6">V-MARKT</text>`;
-  } else if (low === 'dm' || low.startsWith('dm ') || low.includes('drogerie markt')) {
-    // Original dm-drogerie markt Logo: Dunkelblaues "dm" (#002878) mit pink-gelbem Doppelschwung
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#ffffff"/>
-      <rect x="1.8" y="1.8" width="44.4" height="44.4" rx="7.5" fill="none" stroke="#002878" stroke-width="2"/>
-      <text x="24" y="28" text-anchor="middle" fill="#002878" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="19.5" letter-spacing="-0.8">dm</text>
-      <path d="M10 34.5 Q24 30 38 34.5" stroke="#e5007d" stroke-width="3.2" stroke-linecap="round" fill="none"/>
-      <path d="M13 38.2 Q25 34.5 37 38.2" stroke="#ffed00" stroke-width="2.8" stroke-linecap="round" fill="none"/>`;
-  } else if (low.includes('rossmann')) {
-    // Original ROSSMANN Logo: Weiß-Rotes Schild (#C8102E) mit Zentaur-Kreis-Signet & ROSSMANN Wortmarke
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#ffffff"/>
-      <rect x="1.8" y="1.8" width="44.4" height="44.4" rx="7.5" fill="none" stroke="#c8102e" stroke-width="2.2"/>
-      <circle cx="24" cy="19" r="10.5" fill="none" stroke="#c8102e" stroke-width="2.4"/>
-      <path d="M18 24 L20 18 L25 18 L27.5 13.5 L29.5 15 L27.5 19 L30.5 24 M22 18 L20.5 13.5 L23.5 13.5" stroke="#c8102e" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-      <text x="24" y="40.5" text-anchor="middle" fill="#c8102e" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="6.5" letter-spacing="0.2">ROSSMANN</text>`;
-  } else if (low.includes('müller') || low.includes('mueller')) {
-    // Original Müller Logo: Orangefarbene 6-Blatt-Blüte (#FF6600) + Müller-Schriftzug
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#ffffff"/>
-      <rect x="1.8" y="1.8" width="44.4" height="44.4" rx="7.5" fill="none" stroke="#ff6600" stroke-width="2.2"/>
-      <g transform="translate(24,18)" fill="#ff6600">
-        <ellipse rx="3.1" ry="7.8" transform="rotate(0)"/>
-        <ellipse rx="3.1" ry="7.8" transform="rotate(60)"/>
-        <ellipse rx="3.1" ry="7.8" transform="rotate(120)"/>
-        <circle r="2.5" fill="#ffffff"/>
-      </g>
-      <text x="24" y="40.5" text-anchor="middle" fill="#ff6600" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="9.6">Müller</text>`;
-  } else if (low.includes('marktkauf')) {
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#cc071e"/>
-      <text x="24" y="27" text-anchor="middle" fill="#ffffff" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="18">M</text>
-      <text x="24" y="40" text-anchor="middle" fill="#fedd00" font-family="Arial,sans-serif" font-weight="900" font-size="6.2">MARKTKAUF</text>`;
-  } else if (low.includes('alnatura')) {
-    svgInner = `
-      <rect width="48" height="48" rx="9" fill="#fffdf7"/>
-      <rect x="1.8" y="1.8" width="44.4" height="44.4" rx="7.5" fill="none" stroke="#7ab51d" stroke-width="2.4"/>
-      <text x="24" y="28" text-anchor="middle" fill="#006633" font-family="Georgia,serif" font-weight="900" font-size="8.2">ALNATURA</text>`;
-  } else {
-    const abbr = escapeHtml(raw.slice(0, 4).toUpperCase() || 'MKT');
-    svgInner = `<rect width="48" height="48" rx="9" fill="#334155"/><text x="24" y="29" text-anchor="middle" fill="#fff" font-family="'Arial Black',Arial,sans-serif" font-weight="900" font-size="11.5">${abbr}</text>`;
+  // Prüfe zuerst dynamisch aus KaufDA-Prospekt-Metadaten gespeichertes Original-Logo (auch für eigene Händler!)
+  const dynList = Array.isArray(state.brochures) ? state.brochures : [];
+  const dynHit = dynList.find(
+    (b) => b && b.publisherLogoUrl && (String(b.id || '').toLowerCase() === low || String(b.label || '').toLowerCase() === low)
+  );
+  if (dynHit && dynHit.publisherLogoUrl) return dynHit.publisherLogoUrl;
+
+  if (low.includes('rewe')) return OFFICIAL_RETAILER_LOGO_URLS.rewe;
+  if (low.includes('e center') || low.includes('e-center') || low === 'ecenter') return OFFICIAL_RETAILER_LOGO_URLS.ecenter;
+  if (low.includes('marktkauf')) return OFFICIAL_RETAILER_LOGO_URLS.marktkauf;
+  if (low.includes('edeka')) return OFFICIAL_RETAILER_LOGO_URLS.edeka;
+  if (low.includes('lidl')) return OFFICIAL_RETAILER_LOGO_URLS.lidl;
+  if (low.includes('aldi') && low.includes('nord')) return OFFICIAL_RETAILER_LOGO_URLS.aldinord;
+  if (low.includes('aldi')) return OFFICIAL_RETAILER_LOGO_URLS.aldisued;
+  if (low.includes('kaufland')) return OFFICIAL_RETAILER_LOGO_URLS.kaufland;
+  if (low.includes('netto')) return OFFICIAL_RETAILER_LOGO_URLS.netto;
+  if (low.includes('penny')) return OFFICIAL_RETAILER_LOGO_URLS.penny;
+  if (low.includes('norma')) return OFFICIAL_RETAILER_LOGO_URLS.norma;
+  if (low.includes('globus')) return OFFICIAL_RETAILER_LOGO_URLS.globus;
+  if (low.includes('tegut')) return OFFICIAL_RETAILER_LOGO_URLS.tegut;
+  if (low.includes('v-markt') || low.includes('vmarkt') || low.includes('v markt') || low.includes('georg jos')) return OFFICIAL_RETAILER_LOGO_URLS.vmarkt;
+  if (low === 'dm' || low.startsWith('dm ') || low.startsWith('dm-') || low.includes('drogerie markt')) return OFFICIAL_RETAILER_LOGO_URLS.dm;
+  if (low.includes('rossmann')) return OFFICIAL_RETAILER_LOGO_URLS.rossmann;
+  if (low.includes('müller') || low.includes('mueller')) return OFFICIAL_RETAILER_LOGO_URLS.mueller;
+  if (low.includes('alnatura')) return OFFICIAL_RETAILER_LOGO_URLS.alnatura;
+  if (low.includes('denns') || low.includes("denn's")) return OFFICIAL_RETAILER_LOGO_URLS.denns;
+  if (low.includes('action')) return OFFICIAL_RETAILER_LOGO_URLS.action;
+  if (low === 'obi' || low.startsWith('obi ')) return OFFICIAL_RETAILER_LOGO_URLS.obi;
+  if (low === 'hit' || low.startsWith('hit ')) return OFFICIAL_RETAILER_LOGO_URLS.hit;
+  return '';
+}
+
+function getRetailerLogoSvgHtml(retailerNameOrId, sizeClass = '') {
+  const raw = String(retailerNameOrId || '').trim();
+  const nCls = sizeClass === 'sm' ? 'logo-sm' : sizeClass === 'lg' ? 'logo-lg' : sizeClass;
+  const officialUrl = resolveOfficialRetailerLogoUrl(raw);
+  const abbr = escapeHtml(raw.replace(/^[^\wÄÖÜäöüß]+/, '').slice(0, 3).toUpperCase() || 'MKT');
+
+  if (officialUrl) {
+    return `<span class="retailer-orig-logo-box retailer-brand-svg${nCls ? ' ' + nCls : ''}" title="${escapeHtml(raw)}"><img src="${escapeHtml(officialUrl)}" alt="${escapeHtml(raw)}" class="retailer-orig-logo-img" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';this.parentElement.setAttribute('data-fallback','${abbr}');this.parentElement.classList.add('logo-fallback-abbr');" /></span>`;
   }
 
-  return `<svg class="${cls}" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${svgInner}</svg>`;
+  return `<span class="retailer-orig-logo-box retailer-brand-svg logo-fallback-abbr${nCls ? ' ' + nCls : ''}" data-fallback="${abbr}" title="${escapeHtml(raw)}"></span>`;
 }
 
 function updateBrochureHeaderCartBadge() {
@@ -20246,12 +20888,101 @@ async function deletePantryItem(pantryId) {
   showToast('🗑 Artikel aus Vorratskammer entfernt');
 }
 
-function setPantryCategoryFilter(cat) {
+function setPantryCategoryFilter(cat, scrollToList = false) {
   state.pantryCategoryFilter = cat || 'all';
   document.querySelectorAll('#pantryCategoryChips .chip').forEach((btn) => {
     btn.classList.toggle('active', btn.getAttribute('data-pcat') === state.pantryCategoryFilter);
   });
   renderPantryTab();
+  if (scrollToList) {
+    setTimeout(() => {
+      const listEl = document.getElementById('pantryListContainer');
+      if (listEl && listEl.scrollIntoView) {
+        listEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }, 30);
+  }
+}
+
+async function withdrawFromPantryItem(pantryId, rawAmount, rawUnit = '') {
+  const items = Array.isArray(state.pantryItems) ? state.pantryItems : [];
+  const item = items.find((p) => p && p.id === pantryId);
+  if (!item) return;
+
+  const amt = parseFloat(String(rawAmount ?? '').replace(',', '.'));
+  if (!(amt > 0)) {
+    showToast('Bitte eine gültige Entnahme-Menge eingeben (z.B. 250 oder 1)');
+    return;
+  }
+
+  const prevRem = Math.max(0, Number(item.remainingAmount) || 0);
+  if (prevRem <= 0) {
+    showToast(`„${item.name}“ ist bereits aufgebraucht (0 Rest).`);
+    return;
+  }
+
+  const snapshotBefore = JSON.parse(JSON.stringify(items));
+  const uNorm = String(rawUnit || item.unit || 'g').trim().toLowerCase();
+  const basePack = Number(item.basePackageAmount) || Number(item.totalAmount) || 1;
+  let deductInItemUnit = 0;
+
+  if (uNorm === 'pack' || uNorm === 'pack.' || uNorm === 'packung' || uNorm === 'pck.') {
+    deductInItemUnit = amt * basePack;
+  } else if (uNorm === 'stk.' || uNorm === 'stk' || uNorm === 'stück') {
+    if (item.unit === 'Stk.') {
+      deductInItemUnit = amt;
+    } else {
+      deductInItemUnit = convertRecipeIngredientToPantryUnit(amt, 'Stk.', item);
+    }
+  } else if (uNorm === 'kg') {
+    deductInItemUnit = item.unit === 'g' ? amt * 1000 : convertRecipeIngredientToPantryUnit(amt, 'kg', item);
+  } else if (uNorm === 'g') {
+    deductInItemUnit = item.unit === 'g' ? amt : convertRecipeIngredientToPantryUnit(amt, 'g', item);
+  } else if (uNorm === 'l' || uNorm === 'liter') {
+    deductInItemUnit = item.unit === 'ml' ? amt * 1000 : convertRecipeIngredientToPantryUnit(amt, 'l', item);
+  } else if (uNorm === 'ml') {
+    deductInItemUnit = item.unit === 'ml' ? amt : convertRecipeIngredientToPantryUnit(amt, 'ml', item);
+  } else {
+    deductInItemUnit = convertRecipeIngredientToPantryUnit(amt, rawUnit || item.unit, item);
+  }
+
+  if (!(deductInItemUnit > 0)) return;
+
+  const actualDeducted = Math.min(prevRem, Math.round(deductInItemUnit * 100) / 100);
+  const nextRem = Math.max(0, Math.round((prevRem - actualDeducted) * 100) / 100);
+  const deductedText = formatPantryQuantityDisplay(actualDeducted, item.unit, 0);
+  const nextRemText = formatPantryQuantityDisplay(nextRem, item.unit, item.pieceWeightG);
+
+  item.remainingAmount = nextRem;
+  item.lastUsedAt = Date.now();
+  item.lastUsedRecipe = 'Vorrat entnommen';
+  item.lastDeductedText = `−${deductedText}`;
+  item.updatedAt = Date.now();
+
+  state.lastPantryDeductionSnapshot = {
+    recipeTitle: `Entnahme (${item.name})`,
+    ts: Date.now(),
+    summaryLines: [`${item.name} −${deductedText} (Rest: ${nextRemText})`],
+    itemsBackup: snapshotBefore
+  };
+
+  await savePantryState();
+  renderPantryTab();
+  showToast(`📤 −${deductedText} von „${item.name}“ abgezogen (Rest: ${nextRemText})`);
+}
+
+async function submitCustomPantryWithdrawal(pantryId) {
+  const amtEl = document.getElementById(`pantryWithdrawAmt-${pantryId}`);
+  const unitEl = document.getElementById(`pantryWithdrawUnit-${pantryId}`);
+  if (!amtEl) return;
+  const val = String(amtEl.value || '').trim();
+  if (!val) {
+    showToast('Bitte zuerst die entnommene Menge eingeben');
+    amtEl.focus();
+    return;
+  }
+  const chosenUnit = unitEl ? unitEl.value : '';
+  await withdrawFromPantryItem(pantryId, val, chosenUnit);
 }
 
 // Rechnet eine Rezept-Zutat (z.B. "2 Stk. Zwiebeln", "250 g Reis", "2 EL Olivenöl", "0,5 l Milch")
@@ -20500,47 +21231,51 @@ function renderPantryTab() {
     return rem <= 0 || rem / tot <= 0.2;
   }).length;
 
-  // Prüfe, wie viele Rezepte mindestens 2 Zutaten aus der Vorratskammer nutzen können
-  const stockedKeys = allItems
-    .filter((p) => (Number(p.remainingAmount) || 0) > 0)
-    .map((p) => normalizePantryFoodMatchKey(p.name))
-    .filter(Boolean);
-  const matchingRecipesCount =
-    stockedKeys.length === 0
-      ? 0
-      : (state.recipes || []).filter((r) => {
-          let hits = 0;
-          for (const ing of r.ingredients || []) {
-            const ik = normalizePantryFoodMatchKey(ing?.name || '');
-            if (!ik) continue;
-            if (
-              stockedKeys.some(
-                (pk) =>
-                  pk === ik ||
-                  (typeof doesGermanFoodTermMatchHeadNoun === 'function' &&
-                    (doesGermanFoodTermMatchHeadNoun(ik, pk) || doesGermanFoodTermMatchHeadNoun(pk, ik)))
-              )
-            ) {
-              hits++;
-              if (hits >= 2) return true;
-            }
-          }
-          return hits >= 1 && (r.ingredients || []).length <= 4;
-        }).length;
+  // Passende Gerichte (lokale Sammlung + direkte Online-Suche) direkt in der Vorratskammer anzeigen!
+  const stockedItemsList = allItems.filter((p) => (Number(p?.remainingAmount) || 0) > 0);
+  const scoredPantryRecipes = [];
+  if (stockedItemsList.length > 0) {
+    (state.recipes || []).forEach((r) => {
+      const matchedFoods = [];
+      for (const ing of r.ingredients || []) {
+        const ik = normalizePantryFoodMatchKey(ing?.name || '');
+        if (!ik) continue;
+        const hitPantry = stockedItemsList.find((p) => {
+          const pk = normalizePantryFoodMatchKey(p.name);
+          if (!pk) return false;
+          return (
+            pk === ik ||
+            (typeof doesGermanFoodTermMatchHeadNoun === 'function' &&
+              (doesGermanFoodTermMatchHeadNoun(ik, pk) || doesGermanFoodTermMatchHeadNoun(pk, ik)))
+          );
+        });
+        if (hitPantry && !matchedFoods.includes(hitPantry.name)) {
+          matchedFoods.push(hitPantry.name);
+        }
+      }
+      if (matchedFoods.length >= 1) {
+        scoredPantryRecipes.push({ recipe: r, matchedFoods });
+      }
+    });
+    scoredPantryRecipes.sort((a, b) => b.matchedFoods.length - a.matchedFoods.length);
+  }
+  const matchingRecipesCount = scoredPantryRecipes.length;
 
   if (statsBar) {
+    const isStockedActive = state.pantryCategoryFilter === 'stocked';
+    const isLowActive = state.pantryCategoryFilter === 'low';
     statsBar.innerHTML = `
-      <div class="pantry-stat-box">
+      <div class="pantry-stat-box ${isStockedActive ? 'active-stat-stocked' : ''}" style="cursor:pointer;" onclick="setPantryCategoryFilter('${isStockedActive ? 'all' : 'stocked'}', true)" title="Tippen, um alle vorrätigen Lebensmittel anzuzeigen">
         <div class="pantry-stat-val" style="color:var(--accent);">${stockedCount}</div>
-        <div class="pantry-stat-lbl">Vorrätig</div>
+        <div class="pantry-stat-lbl">${isStockedActive ? '✓ Vorrätig aktiv' : 'Vorrätig →'}</div>
       </div>
-      <div class="pantry-stat-box" style="cursor:pointer;" onclick="setPantryCategoryFilter('${state.pantryCategoryFilter === 'low' ? 'all' : 'low'}')">
+      <div class="pantry-stat-box ${isLowActive ? 'active-stat-low' : ''}" style="cursor:pointer;" onclick="setPantryCategoryFilter('${isLowActive ? 'all' : 'low'}', true)" title="Tippen, um fast leere oder leere Vorräte zu filtern">
         <div class="pantry-stat-val" style="color:${lowOrEmptyCount > 0 ? 'var(--warning)' : 'var(--text-muted)'};">${lowOrEmptyCount}</div>
-        <div class="pantry-stat-lbl">Fast leer / Leer</div>
+        <div class="pantry-stat-lbl">${isLowActive ? '✓ Filter aktiv' : 'Fast leer / Leer'}</div>
       </div>
-      <div class="pantry-stat-box" style="cursor:pointer;" onclick="filterRecipesByPantryStock()">
+      <div class="pantry-stat-box" style="cursor:pointer;" onclick="scrollToOrOpenPantryMatchingDishes()" title="Passende Rezepte & Online-Suche zu deinem Vorrat anzeigen">
         <div class="pantry-stat-val" style="color:var(--primary);">${matchingRecipesCount}</div>
-        <div class="pantry-stat-lbl">🍲 Kochbar →</div>
+        <div class="pantry-stat-lbl">🍲 Gerichte →</div>
       </div>
     `;
   }
@@ -20597,7 +21332,79 @@ function renderPantryTab() {
   }
 
   if (cookableBox) {
-    cookableBox.innerHTML = '';
+    if (stockedItemsList.length > 0) {
+      const topStockNames = stockedItemsList.slice(0, 6).map((p) => p.name);
+      const defaultOnlineQ = state.pantryOnlineLastQuery || topStockNames.slice(0, 2).join(' ');
+      const fallbackDishImg = 'https://images.unsplash.com/photo-1495521821757-a1efb6729352?auto=format&fit=crop&w=400&q=80';
+      cookableBox.innerHTML = `
+        <div class="section-card" style="padding:10px 11px; margin-bottom:8px; border-color:rgba(224,90,30,0.4);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+            <div style="font-size:12.5px; font-weight:800;">🍲 Passende Gerichte zu deinem Vorrat (${scoredPantryRecipes.length})</div>
+            <button type="button" class="pill-btn" style="font-size:10.5px; padding:3px 8px;" onclick="executePantryOnlineRecipeSearch()">
+              🔎 Online-Rezepte finden
+            </button>
+          </div>
+          ${
+            scoredPantryRecipes.length > 0
+              ? `<div class="recipe-carousel" style="gap:8px; padding-bottom:4px; margin-bottom:8px;">
+                   ${scoredPantryRecipes
+                     .slice(0, 8)
+                     .map(({ recipe: r, matchedFoods }) => {
+                       const img = isGenericPlaceholderDishImg(r.imageUrl)
+                         ? getFallbackDishImageForTitle(r.title, r.category, r.ingredients)
+                         : (r.imageUrl || fallbackDishImg);
+                       return `
+                         <div style="flex:0 0 185px; width:185px; background:var(--bg-elevated); border:1px solid var(--border); border-radius:11px; padding:7px; cursor:pointer; display:flex; flex-direction:column; gap:5px;" onclick="openRecipeDetail('${escapeHtml(r.id)}')">
+                           <div style="display:flex; gap:7px; align-items:center;">
+                             <img src="${escapeHtml(img)}" alt="${escapeHtml(r.title)}" referrerpolicy="no-referrer" style="width:44px; height:44px; border-radius:8px; object-fit:cover; flex-shrink:0;" onerror="this.src='${fallbackDishImg}'" />
+                             <div style="min-width:0; flex:1;">
+                               <div style="font-size:11.5px; font-weight:800; line-height:1.2; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(r.title)}</div>
+                               <div style="font-size:10px; color:var(--text-muted);">⏱ ${r.prepTime || 20} Min</div>
+                             </div>
+                           </div>
+                           <div style="font-size:10px; color:var(--accent); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                             🥫 Vorrätig: ${escapeHtml(matchedFoods.join(', '))}
+                           </div>
+                         </div>
+                       `;
+                     })
+                     .join('')}
+                 </div>`
+              : `<div style="font-size:11.5px; color:var(--text-muted); margin-bottom:7px;">In deiner Sammlung ist noch kein passendes Gericht – suche direkt unten online nach Rezepten mit deinen Vorräten:</div>`
+          }
+          <div style="background:var(--bg-elevated); border:1px solid var(--border); border-radius:10px; padding:7px 8px;">
+            <div style="font-size:11px; font-weight:800; color:var(--primary-light); margin-bottom:5px;">🔎 Weitere passende Gerichte online suchen (Chefkoch &amp; Blogs)</div>
+            <div class="btn-row" style="gap:5px; margin-bottom:5px;">
+              <input
+                id="pantryOnlineQueryInput"
+                type="text"
+                class="text-input"
+                style="flex:1; min-width:0; padding:6px 9px; font-size:12px;"
+                placeholder="Zutaten aus Vorrat (z.B. Reis Zwiebeln)..."
+                value="${escapeHtml(defaultOnlineQ)}"
+                onkeydown="if(event.key==='Enter') executePantryOnlineRecipeSearch()"
+              />
+              <button type="button" class="btn btn-primary" style="width:auto; padding:0 11px; font-size:11.5px; white-space:nowrap;" onclick="executePantryOnlineRecipeSearch()">
+                🔍 Online
+              </button>
+            </div>
+            <div class="chip-row" style="margin-bottom:0;">
+              ${topStockNames
+                .map(
+                  (n) =>
+                    `<button type="button" class="chip" style="font-size:10px; padding:2px 7px;" onclick="executePantryOnlineRecipeSearch('${escapeHtml(n)}')">🥫 ${escapeHtml(n)}</button>`
+                )
+                .join('')}
+            </div>
+            <div id="pantryOnlineResultsList">
+              ${renderContextualOnlineResultsHtml('pantry', state.pantryOnlineResults || [], Boolean(state.pantryOnlineLoading), state.pantryOnlineLastQuery || '')}
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      cookableBox.innerHTML = '';
+    }
   }
 
   const q = String(document.getElementById('pantrySearchInput')?.value || '')
@@ -20609,6 +21416,9 @@ function renderPantryTab() {
     if (!it) return false;
     if (q && !`${it.name} ${it.packageLabel} ${it.category} ${it.retailer || ''}`.toLowerCase().includes(q)) {
       return false;
+    }
+    if (catFilter === 'stocked') {
+      return (Number(it.remainingAmount) || 0) > 0;
     }
     if (catFilter === 'low') {
       const tot = Number(it.totalAmount) || 1;
@@ -20622,18 +21432,35 @@ function renderPantryTab() {
   });
 
   if (filtered.length === 0) {
+    const filterHintTitle =
+      allItems.length === 0
+        ? 'Deine Vorratskammer ist aktuell noch leer'
+        : catFilter === 'stocked'
+          ? 'Aktuell sind keine Artikel mit Restmenge > 0 vorrätig'
+          : 'Keine passenden Vorräte in diesem Filter';
     container.innerHTML = `
-      <div class="section-card" style="text-align:center; padding:22px 14px;">
-        <div style="font-size:34px; margin-bottom:6px;">🥫</div>
-        <div style="font-size:14.5px; font-weight:800; margin-bottom:4px;">
-          ${allItems.length === 0 ? 'Deine Vorratskammer ist noch leer' : 'Keine passenden Vorräte in diesem Filter'}
+      <div class="section-card" style="text-align:center; padding:20px 14px;">
+        <div style="font-size:32px; margin-bottom:6px;">🥫</div>
+        <div style="font-size:14px; font-weight:800; margin-bottom:4px;">
+          ${filterHintTitle}
         </div>
         <div class="section-desc" style="margin-bottom:10px;">
-          Hake Artikel auf deiner <strong>🛒 Einkaufsliste</strong> ab (sie erscheinen hier automatisch als <em>1 kg Reis</em>, <em>1 kg Netz Zwiebeln</em> usw.) oder tippe oben auf einen Schnell-Chip!
+          ${
+            allItems.length === 0
+              ? 'Tippe oben auf einen Schnell-Chip (z.B. <strong>🍚 + Reis 1 kg</strong>, <strong>🧅 + Zwiebeln 1 kg Netz</strong>) oder hake Einkäufe auf deiner <strong>🛒 Einkaufsliste</strong> ab!'
+              : 'Setze den Filter zurück, um alle Einträge zu sehen, oder lege oben neue Vorräte an.'
+          }
         </div>
-        <button type="button" class="btn btn-secondary" style="width:auto; margin:0 auto; padding:8px 14px; font-size:12px;" onclick="switchTab('shopping')">
-          🛒 Zur Einkaufsliste wechseln
-        </button>
+        <div style="display:flex; gap:6px; justify-content:center; flex-wrap:wrap;">
+          ${
+            catFilter !== 'all'
+              ? `<button type="button" class="btn btn-primary" style="width:auto; padding:8px 14px; font-size:12px;" onclick="setPantryCategoryFilter('all')">🥫 Alle Vorräte zeigen (${allItems.length})</button>`
+              : ''
+          }
+          <button type="button" class="btn btn-secondary" style="width:auto; padding:8px 14px; font-size:12px;" onclick="switchTab('shopping')">
+            🛒 Zur Einkaufsliste
+          </button>
+        </div>
       </div>
     `;
     return;
@@ -20655,6 +21482,36 @@ function renderPantryTab() {
         it.retailer && typeof getRetailerLogoSvgHtml === 'function'
           ? `<span style="display:inline-flex; align-items:center; gap:3px; font-size:10.5px; font-weight:700; color:var(--text-muted);">${getRetailerLogoSvgHtml(it.retailer, 'sm')} ${escapeHtml(it.retailer)}</span>`
           : '';
+
+      const basePack = Math.max(1, Number(it.basePackageAmount) || tot);
+      const quickWithdrawButtons = [];
+      if (it.unit === 'g' || it.unit === 'ml') {
+        const u = it.unit;
+        if (Number(it.pieceWeightG) > 0) {
+          quickWithdrawButtons.push({ label: '−1 Stk.', amt: 1, unit: 'Stk.' });
+        }
+        if (basePack >= 500) {
+          quickWithdrawButtons.push({ label: `−100 ${u}`, amt: 100, unit: u });
+          quickWithdrawButtons.push({ label: `−250 ${u}`, amt: 250, unit: u });
+        } else {
+          quickWithdrawButtons.push({ label: `−50 ${u}`, amt: 50, unit: u });
+          quickWithdrawButtons.push({ label: `−100 ${u}`, amt: 100, unit: u });
+        }
+        quickWithdrawButtons.push({ label: '−½ Pack.', amt: 0.5, unit: 'pack' });
+        quickWithdrawButtons.push({ label: '−1 Pack.', amt: 1, unit: 'pack' });
+      } else {
+        quickWithdrawButtons.push({ label: '−1 Stk.', amt: 1, unit: 'Stk.' });
+        if (basePack >= 4) quickWithdrawButtons.push({ label: '−2 Stk.', amt: 2, unit: 'Stk.' });
+        if (basePack >= 2) quickWithdrawButtons.push({ label: '−½ Pack.', amt: 0.5, unit: 'pack' });
+        quickWithdrawButtons.push({ label: '−1 Pack.', amt: 1, unit: 'pack' });
+      }
+
+      const unitOptionsHtml =
+        it.unit === 'g'
+          ? `<option value="g">g</option><option value="kg">kg</option>${Number(it.pieceWeightG) > 0 ? '<option value="Stk.">Stk.</option>' : ''}<option value="pack">Packung</option>`
+          : it.unit === 'ml'
+            ? `<option value="ml">ml</option><option value="l">L</option><option value="pack">Packung</option>`
+            : `<option value="Stk.">Stk.</option><option value="pack">Packung</option><option value="g">g</option>`;
 
       return `
         <div class="pantry-item-card ${cardStateClass}">
@@ -20688,11 +21545,47 @@ function renderPantryTab() {
             <div class="pantry-fill-bar ${fillClass}" style="width:${isEmpty ? 3 : pct}%;"></div>
           </div>
 
+          <!-- Schnell-Entnahme nach Packungseinheit / Standardmenge + freie Mengen-Abzugszeile -->
+          <div class="pantry-withdraw-box">
+            <div class="pantry-withdraw-pills">
+              <span style="font-size:10px; font-weight:800; color:var(--text-muted); margin-right:2px;">📤 Entnehmen:</span>
+              ${quickWithdrawButtons
+                .map(
+                  (qb) =>
+                    `<button type="button" class="pantry-withdraw-chip" ${isEmpty ? 'disabled' : ''} onclick="withdrawFromPantryItem('${escapeHtml(it.id)}', ${qb.amt}, '${escapeHtml(qb.unit)}')">${escapeHtml(qb.label)}</button>`
+                )
+                .join('')}
+            </div>
+            <div class="pantry-withdraw-custom-row">
+              <input
+                id="pantryWithdrawAmt-${escapeHtml(it.id)}"
+                type="number"
+                step="any"
+                min="0.1"
+                class="text-input pantry-withdraw-input"
+                placeholder="Eigene Menge..."
+                ${isEmpty ? 'disabled' : ''}
+                onkeydown="if(event.key==='Enter') submitCustomPantryWithdrawal('${escapeHtml(it.id)}')"
+              />
+              <select id="pantryWithdrawUnit-${escapeHtml(it.id)}" class="select-input pantry-withdraw-select" ${isEmpty ? 'disabled' : ''}>
+                ${unitOptionsHtml}
+              </select>
+              <button
+                type="button"
+                class="pill-btn pantry-withdraw-submit"
+                ${isEmpty ? 'disabled' : ''}
+                onclick="submitCustomPantryWithdrawal('${escapeHtml(it.id)}')"
+              >
+                − Abziehen
+              </button>
+            </div>
+          </div>
+
           <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; font-size:10.5px; color:var(--text-muted);">
             <span>
               ${
                 it.lastUsedRecipe
-                  ? `👨‍🍳 Zuletzt ${escapeHtml(it.lastDeductedText || '')} für <em>${escapeHtml(it.lastUsedRecipe)}</em>`
+                  ? `👨‍🍳 Zuletzt ${escapeHtml(it.lastDeductedText || '')} (${escapeHtml(it.lastUsedRecipe)})`
                   : escapeHtml(it.category || 'Vorrat')
               }
             </span>
