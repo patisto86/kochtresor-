@@ -1,9 +1,9 @@
-const CACHE_NAME = 'kochtresor-v61';
+const CACHE_NAME = 'kochtresor-v63';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=61',
-  './app.js?v=61',
+  './styles.css?v=63',
+  './app.js?v=63',
   './manifest.json',
   './icon.svg'
 ];

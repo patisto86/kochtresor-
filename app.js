@@ -1200,6 +1200,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   initBackButtonNavigation();
   initPullToRefresh();
   renderAll();
+  if (typeof autoHealSavedAvatarRecipeImages === 'function') {
+    setTimeout(() => autoHealSavedAvatarRecipeImages(), 350);
+  }
   initRealtimeSync();
   autoRefreshBrochuresIfNeeded();
   if (joinedHouseholdFromLink || isSupabaseSyncConfigured()) {
@@ -1214,8 +1217,8 @@ function updateOnlineStatus() {
   if (dot && text) {
     dot.className = 'status-dot' + (online ? '' : ' offline');
     text.textContent = online
-      ? `Haushalt: ${state.household.code}`
-      : `Offline (${state.recipes.length} Rezepte bereit)`;
+      ? `${state.household.code || 'FAMILIE'}`
+      : `Offline (${state.recipes.length})`;
   }
 }
 
@@ -2030,10 +2033,17 @@ function renderCategoryChips() {
   });
   const favCount = (state.recipes || []).filter((r) => r.isFavorite).length;
   const videoCount = (state.recipes || []).filter((r) => r.hasOfflineVideo).length;
+  const notCookedLongCount = (state.recipes || []).filter((r) => !r.lastCookedAt || (Date.now() - r.lastCookedAt) >= 28 * 86400000).length;
+  const activeDietPrefs = typeof getHouseholdDietPrefs === 'function' ? getHouseholdDietPrefs() : [];
+  const dietSafeCount = activeDietPrefs.length > 0
+    ? (state.recipes || []).filter((r) => detectRecipeAllergenFlags(r).length === 0).length
+    : 0;
 
   const chips = [
     { id: 'Alle', label: `📚 Alle (${(state.recipes || []).length})` },
     { id: 'Favoriten', label: `❤️ Favoriten (${favCount})` },
+    ...(activeDietPrefs.length > 0 ? [{ id: 'Verträglich', label: `🛡️ Verträglich (${dietSafeCount})` }] : []),
+    { id: 'Lange-nicht-gekocht', label: `🕰️ Lange nicht gekocht (${notCookedLongCount})` },
     ...RECIPE_CATEGORIES.filter((c) => counts[c.id] > 0).map((c) => ({
       id: c.id,
       label: `${c.icon} ${c.label} (${counts[c.id]})`
@@ -2139,9 +2149,13 @@ function renderRecipes() {
     if (state.filterCategory !== 'Alle') {
       if (state.filterCategory === 'Favoriten' && !r.isFavorite) return false;
       if (state.filterCategory === 'Offline-Video' && !r.hasOfflineVideo) return false;
+      if (state.filterCategory === 'Verträglich' && typeof detectRecipeAllergenFlags === 'function' && detectRecipeAllergenFlags(r).length > 0) return false;
+      if (state.filterCategory === 'Lange-nicht-gekocht' && r.lastCookedAt && (Date.now() - r.lastCookedAt) < 28 * 86400000) return false;
       if (
         state.filterCategory !== 'Favoriten' &&
         state.filterCategory !== 'Offline-Video' &&
+        state.filterCategory !== 'Verträglich' &&
+        state.filterCategory !== 'Lange-nicht-gekocht' &&
         rCat !== state.filterCategory &&
         !(r.tags || []).includes(state.filterCategory)
       ) {
@@ -2214,6 +2228,10 @@ function renderRecipes() {
         const cookedTag = lastCookedText
           ? `<span class="tag-mini" style="background:rgba(59,130,246,0.16); color:#93c5fd;">${escapeHtml(lastCookedText)}</span>`
           : '';
+        const dietFlags = typeof detectRecipeAllergenFlags === 'function' ? detectRecipeAllergenFlags(r) : [];
+        const dietTag = dietFlags.length > 0
+          ? `<span class="diet-warn-badge">⚠️ ${escapeHtml(dietFlags[0])}</span>`
+          : '';
         const matchedFridgeIngs = fridgeTerms.length > 0 ? getMatchedFridgeIngredients(r, fridgeTerms) : [];
         const fridgeMatchBanner =
           matchedFridgeIngs && matchedFridgeIngs.length > 0
@@ -2227,7 +2245,7 @@ function renderRecipes() {
         if (viewMode === 'list') {
           return `
             <article class="recipe-list-row" onclick="openRecipeDetail('${r.id}')">
-              <img src="${r.imageUrl || fallbackRecipeImg}" alt="${escapeHtml(r.title)}" class="recipe-list-thumb" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${fallbackRecipeImg}';" />
+              <img src="${r.imageUrl || fallbackRecipeImg}" alt="${escapeHtml(r.title)}" class="recipe-list-thumb" loading="lazy" referrerpolicy="no-referrer" onload="checkAndHealRecipeDishImage(this, '${escapeHtml(r.id)}')" onerror="this.onerror=null;this.src='${fallbackRecipeImg}';" />
               <div style="flex:1; min-width:0;">
                 <div style="font-size:13.5px; font-weight:800; line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(r.title)}</div>
                 <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
@@ -2273,7 +2291,7 @@ function renderRecipes() {
         return `
           <article class="recipe-card" onclick="openRecipeDetail('${r.id}')">
             <div class="recipe-media">
-              <img src="${escapeHtml(dishCardImg)}" alt="${escapeHtml(r.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="handleRecipeImgError(this, '${escapeHtml(r.title)}', '${escapeHtml(r.category || '')}')" />
+              <img src="${escapeHtml(dishCardImg)}" alt="${escapeHtml(r.title)}" loading="lazy" referrerpolicy="no-referrer" onload="checkAndHealRecipeDishImage(this, '${escapeHtml(r.id)}')" onerror="handleRecipeImgError(this, '${escapeHtml(r.title)}', '${escapeHtml(r.category || '')}')" />
               <div class="badge-row">
                 <span class="badge ${r.hasOfflineVideo ? 'video-badge' : ''}">
                   ${r.hasOfflineVideo ? '▶ Video' : `⏱ ${r.prepTime || 20} Min`}
@@ -2294,6 +2312,7 @@ function renderRecipes() {
                 ${kcalTag}
                 ${offerTag}
                 ${cookedTag}
+                ${dietTag}
                 ${(r.tags || []).slice(0, 1).map((t) => `<span class="tag-mini">${escapeHtml(t)}</span>`).join('')}
               </div>
               ${directLinkButton}
@@ -2481,6 +2500,9 @@ async function markRecipeCookedToday(recipeId, overridePortions = null) {
 
   r.lastCookedAt = Date.now();
   r.cookedCount = (r.cookedCount || 0) + 1;
+  if (!Array.isArray(r.cookHistory)) r.cookHistory = [];
+  r.cookHistory.push(Date.now());
+  if (r.cookHistory.length > 60) r.cookHistory = r.cookHistory.slice(-60);
   r.updatedAt = Date.now();
   await dbPut('recipes', r);
 
@@ -2690,8 +2712,8 @@ async function renderRecipeDetailModal(r, preserveScroll = true) {
   const activeHeroImg = isGenericPlaceholderDishImg(r.imageUrl) ? fallbackHeroImg : (r.imageUrl || fallbackHeroImg);
 
   container.innerHTML = `
-    <div style="border-radius:16px; overflow:hidden; height:180px; margin-bottom:12px; position:relative; cursor:zoom-in;" onclick="openCustomImageLightbox('${escapeHtml(activeHeroImg)}', '${escapeHtml(r.title)}', '${escapeHtml(r.sourceUrl || '')}')">
-      <img src="${escapeHtml(activeHeroImg)}" alt="${escapeHtml(r.title)}" referrerpolicy="no-referrer" onerror="handleRecipeImgError(this, '${escapeHtml(r.title)}', '${escapeHtml(r.category || '')}')" style="width:100%; height:100%; object-fit:cover;" />
+    <div style="border-radius:16px; overflow:hidden; height:180px; margin-bottom:12px; position:relative; cursor:zoom-in;" onclick="openCustomImageLightbox('${escapeHtml(activeHeroImg)}', '${escapeHtml(r.title)}', '${escapeHtml(r.sourceUrl || '')}', '${escapeHtml(r.id)}')">
+      <img src="${escapeHtml(activeHeroImg)}" alt="${escapeHtml(r.title)}" referrerpolicy="no-referrer" onload="checkAndHealRecipeDishImage(this, '${escapeHtml(r.id)}')" onerror="handleRecipeImgError(this, '${escapeHtml(r.title)}', '${escapeHtml(r.category || '')}')" style="width:100%; height:100%; object-fit:cover;" />
       <div class="badge-row">
         <span class="badge">⏱ ${r.prepTime || 20} Min</span>
         <span class="badge offline-ready">🔍 Bild groß · ✓ 1:1 Original</span>
@@ -2784,6 +2806,7 @@ async function renderRecipeDetailModal(r, preserveScroll = true) {
       </div>
     </div>
     <ul class="ing-list">${ingredientsHtml}</ul>
+    ${typeof renderPantrySubstitutionTipsHtml === 'function' ? renderPantrySubstitutionTipsHtml(r) : ''}
     ${renderAlternativeSpicesCardHtml(r)}
     <div class="btn-row" style="margin-bottom:14px;">
       <button type="button" class="btn btn-primary" onclick="addRecipeToShoppingList('${r.id}', event)">
@@ -4241,6 +4264,7 @@ function renderShoppingList() {
 
   if (typeof applyPantryModuleVisibility === 'function') applyPantryModuleVisibility();
   if (typeof renderShoppingPantryChoiceAndSkipBanners === 'function') renderShoppingPantryChoiceAndSkipBanners();
+  if (typeof renderShoppingBudgetComparisonCard === 'function') renderShoppingBudgetComparisonCard();
 
   const container = document.getElementById('shoppingListContainer');
   const savingsBanner = document.getElementById('shoppingSavingsBanner');
@@ -5110,18 +5134,26 @@ async function fetchUrlContentWithCorsFallback(targetUrl) {
   const encoded = encodeURIComponent(targetUrl);
   const isGithubPages = /github\.io$/i.test(window.location.hostname || '');
   const attempts = [
-    ...(isGithubPages ? [] : [{ url: `/api/fetch?url=${encoded}`, type: 'text' }]),
-    { url: `https://api.allorigins.win/get?url=${encoded}`, type: 'allorigins_json' },
-    { url: `https://corsproxy.io/?url=${encoded}`, type: 'text' },
-    { url: `https://api.codetabs.com/v1/proxy?quest=${encoded}`, type: 'text' },
-    { url: `https://api.allorigins.win/raw?url=${encoded}`, type: 'text' }
+    ...(isGithubPages ? [] : [{ url: `/api/fetch-html?url=${encoded}`, type: 'text', timeoutMs: 8500 }]),
+    {
+      url: `https://r.jina.ai/${targetUrl}`,
+      type: 'text',
+      timeoutMs: 11000,
+      headers: { 'X-Return-Format': 'html' }
+    },
+    { url: `https://api.allorigins.win/raw?url=${encoded}`, type: 'text', timeoutMs: 8000 },
+    { url: `https://api.codetabs.com/v1/proxy?quest=${encoded}`, type: 'text', timeoutMs: 8000 },
+    { url: `https://api.allorigins.win/get?url=${encoded}`, type: 'allorigins_json', timeoutMs: 8000 }
   ];
 
   for (const attempt of attempts) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5500);
-      const res = await fetch(attempt.url, { signal: controller.signal });
+      const timer = setTimeout(() => controller.abort(), attempt.timeoutMs || 8500);
+      const res = await fetch(attempt.url, {
+        signal: controller.signal,
+        ...(attempt.headers ? { headers: attempt.headers } : {})
+      });
       clearTimeout(timer);
       if (!res.ok) continue;
 
@@ -5144,18 +5176,66 @@ async function fetchUrlContentWithCorsFallback(targetUrl) {
   return null;
 }
 
-function isLikelyDishImageUrl(url) {
-  if (!url || typeof url !== 'string') return false;
+// Erkennt zuverlässig Autoren-Avatare, Redaktions-Porträts, Mini-Icons (< 200 px), Logos & UI-Grafiken
+function isAuthorOrSmallNonDishImageUrl(url, altText = '', contextText = '') {
+  if (!url || typeof url !== 'string') return true;
   const u = url.trim();
-  if (!/^https?:\/\//i.test(u)) return false;
-  if (/\.(svg|ico|gif)(\?|$)/i.test(u)) return false;
-  if (/(logo|favicon|avatar|gravatar|icon|sprite|badge|button|pixel|1x1|tracker|analytics|doubleclick|facebook\.com\/tr|pinterest\.com\/pin\/create|share-button|placeholder|blank\.|spacer)/i.test(u)) {
-    return false;
+  if (!u) return true;
+  if (u.startsWith('data:image/')) return false;
+  if (!/^https?:\/\//i.test(u)) return true;
+  if (/\.(svg|ico|gif)(\?|$)/i.test(u)) return true;
+
+  // 1. Typische Nicht-Gericht-, Logo-, Icon-, Autoren- & Avatar-Pfade
+  if (
+    /(logo|favicon|avatar|gravatar|icon|sprite|badge|button|pixel|1x1|tracker|analytics|doubleclick|facebook\.com\/tr|pinterest\.com\/pin\/create|share-button|placeholder|blank\.|spacer|\/autor(?:en|in)?\/|\/author(?:s)?\/|\/redaktion(?:eur)?\/|\/mitarbeiter\/|\/team\/|\/staff\/|\/profile?s?\/|\/portrait(?:s)?\/|\/headshot(?:s)?\/|\/byline\/|\/user(?:s)?[-_/]|[_-]avatar\b|[_-]author\b|[_-]portrait\b|publisher-logos)/i.test(
+      u
+    )
+  ) {
+    return true;
   }
-  return true;
+
+  // 2. Kleine Pfad-Auflösungen wie /60x60/, /80x80/, /100x100/, /120x120/, /150x150/ (z.B. static.freundin.de/.../60x60/.../liesa-woelm.jpg!)
+  const pathDims = u.match(/(?:\/|[_-])(\d{2,4})x(\d{2,4})(?:\/|[_.-]|\?|$)/i);
+  if (pathDims) {
+    const pw = parseInt(pathDims[1], 10);
+    const ph = parseInt(pathDims[2], 10);
+    if (pw > 0 && ph > 0 && pw <= 210 && ph <= 210) {
+      return true;
+    }
+  }
+
+  // 3. Kleine Query-Auflösungen (?w=60, ?width=96, ?s=80, impolicy=60x25)
+  const qWidth = u.match(/[?&](?:w|width|s|size)=(\d{2,4})(?:&|$)/i);
+  if (qWidth) {
+    const qw = parseInt(qWidth[1], 10);
+    if (qw > 0 && qw < 210) return true;
+  }
+  const qImp = u.match(/impolicy=(\d{2,3})x(\d{2,3})\b/i);
+  if (qImp) {
+    const iw = parseInt(qImp[1], 10);
+    const ih = parseInt(qImp[2], 10);
+    if (iw <= 210 && ih <= 210) return true;
+  }
+
+  // 4. Alt-Text & Kontext-Prüfung (Autor/Redaktion/Porträt)
+  const alt = String(altText || '').trim();
+  const ctx = String(contextText || '').trim();
+  if (/\b(autor(?:in)?|author|redakteur(?:in)?|redaktion|porträt|portrait|profilbild|avatar|headshot|logo|flagge|bewertung|rating)\b/i.test(`${alt} ${ctx}`)) {
+    return true;
+  }
+
+  return false;
 }
 
-function resolveCandidateImageUrl(raw, sourceUrl = '') {
+function isLikelyDishImageUrl(url, altText = '', contextText = '') {
+  if (!url || typeof url !== 'string') return false;
+  const u = url.trim();
+  if (u.startsWith('data:image/')) return true;
+  if (!/^https?:\/\//i.test(u)) return false;
+  return !isAuthorOrSmallNonDishImageUrl(u, altText, contextText);
+}
+
+function resolveCandidateImageUrl(raw, sourceUrl = '', altText = '', contextText = '') {
   if (!raw || typeof raw !== 'string') return '';
   let cleaned = decodeHtmlEntities(raw).trim();
   if (!cleaned || cleaned.startsWith('data:')) return '';
@@ -5186,7 +5266,7 @@ function resolveCandidateImageUrl(raw, sourceUrl = '') {
       return '';
     }
   }
-  return isLikelyDishImageUrl(cleaned) ? cleaned : '';
+  return isLikelyDishImageUrl(cleaned, altText, contextText) ? cleaned : '';
 }
 
 function extractBestImageFromHtml(html, sourceUrl = '') {
@@ -5195,126 +5275,215 @@ function extractBestImageFromHtml(html, sourceUrl = '') {
     const parser = new DOMParser();
     const doc = parser.parseFromString(html, 'text/html');
 
-    // 1. JSON-LD Bild-Felder prüfen (oft die hochauflösendsten Original-Gerichtsfotos)
-    const jsonLdImages = [];
+    // 1. JSON-LD Bild-Felder gezielt prüfen:
+    //    - Recipe.image hat höchste Priorität
+    //    - NIEMALS in Person / Organization / author / publisher / creator / SiteNavigationElement absteigen!
+    const recipeLdImages = [];
+    const articleLdImages = [];
+    const nonDishTypesRx = /\b(Person|Organization|NewsMediaOrganization|Corporation|Brand|WebSite|SiteNavigationElement|BreadcrumbList|Comment|Review|Rating)\b/i;
+
+    const pushScoredJsonLdImage = (targetArr, imgNode) => {
+      if (!imgNode) return;
+      if (typeof imgNode === 'string') {
+        targetArr.push({ url: imgNode, score: 500 });
+        return;
+      }
+      if (Array.isArray(imgNode)) {
+        imgNode.forEach((it) => pushScoredJsonLdImage(targetArr, it));
+        return;
+      }
+      if (typeof imgNode === 'object') {
+        const u = imgNode.url || imgNode.contentUrl || '';
+        const w = parseInt(imgNode.width || '0', 10) || 0;
+        const h = parseInt(imgNode.height || '0', 10) || 0;
+        if (w > 0 && h > 0 && w <= 210 && h <= 210) return;
+        const aspectBonus = w > h && w >= 600 ? 150 : 0;
+        if (u) targetArr.push({ url: u, score: (w || 600) + aspectBonus });
+      }
+    };
+
     doc.querySelectorAll('script[type="application/ld+json"]').forEach((sc) => {
       try {
-        const collectImg = (node) => {
+        const walkLd = (node) => {
           if (!node || typeof node !== 'object') return;
           if (Array.isArray(node)) {
-            node.forEach(collectImg);
+            node.forEach(walkLd);
             return;
           }
-          if (node.image) {
-            const imgs = Array.isArray(node.image) ? node.image : [node.image];
-            imgs.forEach((im) => {
-              const u = typeof im === 'string' ? im : im?.url || im?.contentUrl || '';
-              if (u) jsonLdImages.push(u);
-            });
+          const tStr = Array.isArray(node['@type']) ? node['@type'].join(' ') : String(node['@type'] || '');
+          if (tStr && nonDishTypesRx.test(tStr)) return;
+
+          if (/\bRecipe\b/i.test(tStr)) {
+            pushScoredJsonLdImage(recipeLdImages, node.image);
+            pushScoredJsonLdImage(recipeLdImages, node.thumbnailUrl);
+          } else if (/\b(Article|NewsArticle|BlogPosting|WebPage)\b/i.test(tStr) || !tStr) {
+            pushScoredJsonLdImage(articleLdImages, node.image);
           }
-          if (node.thumbnailUrl) {
-            const thumbs = Array.isArray(node.thumbnailUrl) ? node.thumbnailUrl : [node.thumbnailUrl];
-            thumbs.forEach((t) => {
-              if (typeof t === 'string') jsonLdImages.push(t);
-            });
+
+          if (node['@graph']) walkLd(node['@graph']);
+          if (node.mainEntity && !nonDishTypesRx.test(String(node.mainEntity?.['@type'] || ''))) {
+            walkLd(node.mainEntity);
           }
-          if (node['@graph']) collectImg(node['@graph']);
-          if (node.mainEntity) collectImg(node.mainEntity);
+          if (node.hasPart) walkLd(node.hasPart);
         };
-        collectImg(JSON.parse(sc.textContent || ''));
+        walkLd(JSON.parse(sc.textContent || ''));
       } catch (_) {}
     });
 
-    // 2. Meta-Tags & Rezeptkarten-Bilder (inkl. Lazy-Loading Attribute & srcset)
-    const metaAndCardRaw = [
-      ...jsonLdImages,
+    recipeLdImages.sort((a, b) => b.score - a.score);
+    articleLdImages.sort((a, b) => b.score - a.score);
+
+    // 2. Priorisierte Reihenfolge: Recipe.image -> og:image / twitter:image -> Article.image
+    const metaCandidates = [
+      ...recipeLdImages.map((x) => x.url),
       doc.querySelector('meta[property="og:image:secure_url"]')?.getAttribute('content'),
       doc.querySelector('meta[property="og:image"]')?.getAttribute('content'),
       doc.querySelector('meta[name="twitter:image:src"]')?.getAttribute('content'),
       doc.querySelector('meta[name="twitter:image"]')?.getAttribute('content'),
+      ...articleLdImages.map((x) => x.url),
       doc.querySelector('meta[itemprop="image"]')?.getAttribute('content'),
       doc.querySelector('link[rel="image_src"]')?.getAttribute('href')
     ].filter(Boolean);
 
-    for (const raw of metaAndCardRaw) {
+    for (const raw of metaCandidates) {
       const resolved = resolveCandidateImageUrl(raw, sourceUrl);
       if (resolved) return resolved;
     }
 
-    // 3. Sichtbare Gericht-Bilder im Rezept-/Artikel-Bereich (inkl. data-src, data-lazy-src, data-pin-media, srcset)
+    // 3. Sichtbare Gericht-Bilder im Rezept-/Artikel-Bereich (bewertet & streng ohne Autoren-/Avatar-Container!)
+    const forbiddenAncestors =
+      'nav, header, footer, aside, .comments, #comments, [rel="author"], a[href*="/autor"], a[href*="/author"], ' +
+      '[class*="author" i], [class*="autor" i], [class*="byline" i], [class*="avatar" i], [class*="profile" i], ' +
+      '[class*="portrait" i], [class*="redakt" i], [class*="bio" i], [class*="social" i], [class*="share" i], ' +
+      '[class*="related" i], [class*="teaser-list" i], [class*="newsletter" i]';
+
     const imgSelectors = [
-      '.wprm-recipe-image img',
-      '.tasty-recipes-image img',
-      '.mv-create-image img',
-      '[itemprop="image"]',
-      'article figure img',
-      'article picture source',
-      'article img',
-      '.recipe img',
-      '.entry-content img',
-      '.post-content img',
-      'main img',
-      'img'
+      { sel: '.wprm-recipe-image img, .tasty-recipes-image img, .mv-create-image img', bonus: 400 },
+      { sel: '[itemtype*="Recipe" i] [itemprop="image"], .recipe-image img, .recipe-hero img', bonus: 350 },
+      { sel: 'article figure img, main figure img, article picture source, main picture source', bonus: 250 },
+      { sel: 'article img, .recipe img, .entry-content img, .post-content img, main img', bonus: 140 },
+      { sel: 'img', bonus: 20 }
     ];
 
-    for (const sel of imgSelectors) {
-      const els = Array.from(doc.querySelectorAll(sel));
+    let bestDomUrl = '';
+    let bestDomScore = -1;
+
+    for (const group of imgSelectors) {
+      const els = Array.from(doc.querySelectorAll(group.sel));
       for (const el of els) {
+        if (el.closest(forbiddenAncestors)) continue;
+
+        const alt = el.getAttribute('alt') || '';
+        const srcsetRaw =
+          el.getAttribute('data-lazy-srcset') ||
+          el.getAttribute('data-srcset') ||
+          el.getAttribute('srcset') ||
+          '';
         const wAttr = parseInt(el.getAttribute('width') || '0', 10);
         const hAttr = parseInt(el.getAttribute('height') || '0', 10);
-        if ((wAttr > 0 && wAttr < 110) || (hAttr > 0 && hAttr < 110)) continue;
+
+        // Wichtig: Next.js setzt oft width="16" height="9" als Seitenverhältnis-Hinweis bei großen srcset-Bildern!
+        const isAspectRatioHint = wAttr > 0 && hAttr > 0 && wAttr <= 24 && hAttr <= 24 && Boolean(srcsetRaw || el.getAttribute('sizes'));
+        if (!isAspectRatioHint && ((wAttr > 0 && wAttr < 200) || (hAttr > 0 && hAttr < 160))) {
+          continue;
+        }
 
         const attrs = [
           el.getAttribute('data-pin-media'),
-          el.getAttribute('data-lazy-srcset'),
-          el.getAttribute('data-srcset'),
-          el.getAttribute('srcset'),
+          srcsetRaw,
+          el.getAttribute('data-full-url'),
+          el.getAttribute('data-original'),
           el.getAttribute('data-lazy-src'),
           el.getAttribute('data-src'),
-          el.getAttribute('data-original'),
-          el.getAttribute('data-full-url'),
           el.getAttribute('content'),
           el.getAttribute('src')
         ].filter(Boolean);
 
         for (const rawAttr of attrs) {
-          const resolved = resolveCandidateImageUrl(rawAttr, sourceUrl);
-          if (resolved) return resolved;
+          const resolved = resolveCandidateImageUrl(rawAttr, sourceUrl, alt, el.className || '');
+          if (!resolved) continue;
+
+          let sc = group.bonus;
+          if (el.getAttribute('fetchpriority') === 'high') sc += 160;
+          if (srcsetRaw && /\b(1200|1600|1920|2000|2400|2560)w\b/i.test(srcsetRaw)) sc += 180;
+          if (/\b(1200|1600|1800|1920|2000|2400|2560)x\d+\b/.test(resolved)) sc += 170;
+          if (wAttr >= 500) sc += 120;
+          const figText = el.closest('figure')?.textContent || '';
+          if (/\b(foto:|bild:|rezept|pasta|gericht)\b/i.test(figText)) sc += 90;
+
+          if (sc > bestDomScore) {
+            bestDomScore = sc;
+            bestDomUrl = resolved;
+          }
+          break;
         }
       }
+      if (bestDomScore >= 380 && bestDomUrl) return bestDomUrl;
     }
+
+    if (bestDomUrl) return bestDomUrl;
   } catch (_) {}
   return '';
 }
 
 function extractBestImageFromMarkdownOrJina(jinaData = {}, markdownText = '', sourceUrl = '') {
   try {
-    // 1. Jina JSON data.images Objekt oder Array prüfen
-    if (jinaData && typeof jinaData === 'object') {
-      const directCandidates = [jinaData.image, jinaData.ogImage, jinaData.coverImage].filter(Boolean);
-      for (const c of directCandidates) {
-        const r = resolveCandidateImageUrl(String(c), sourceUrl);
-        if (r) return r;
+    const scoredCandidates = [];
+    const considerUrl = (rawUrl, alt = '', ctx = '', baseScore = 100) => {
+      const resolved = resolveCandidateImageUrl(String(rawUrl || ''), sourceUrl, alt, ctx);
+      if (!resolved) return;
+      let sc = baseScore;
+      if (/\b(1200|1600|1800|1920|2000|2400|2560)x\d+\b/.test(resolved)) sc += 220;
+      else if (/\b(768|800|960|1000|1024|1080)x\d+\b/.test(resolved)) sc += 130;
+      if (/(rezept|pasta|food|dish|meal|kochen|gericht|crop-960|zoomlarge|large)/i.test(`${resolved} ${alt}`)) sc += 110;
+      if (/\b(foto:|bild:)\b/i.test(ctx)) sc += 120;
+      // Abwertung, falls das Bild unmittelbar vor einer Datums-/Autorenzeile ("LIESA WÖLM 21.12.2026, 09:00 UHR") steht
+      if (/\b\d{1,2}\.\d{1,2}\.\d{4}(?:,?\s+\d{1,2}:\d{2}\s*uhr)?\b/i.test(ctx) && alt && /^[A-ZÄÖÜ][a-zäöüß]+(?:\s+[A-ZÄÖÜ][a-zäöüß-]+){1,2}$/.test(alt.trim())) {
+        sc -= 420;
       }
+      scoredCandidates.push({ url: resolved, score: sc });
+    };
+
+    // 1. Jina JSON metadata (og:image / twitter:image), ogImage / coverImage / data.images zuerst prüfen
+    if (jinaData && typeof jinaData === 'object') {
+      const meta = jinaData.metadata && typeof jinaData.metadata === 'object' ? jinaData.metadata : {};
+      if (meta['og:image:secure_url']) considerUrl(meta['og:image:secure_url'], '', '', 500);
+      if (meta['og:image']) considerUrl(meta['og:image'], '', '', 480);
+      if (meta['twitter:image:src']) considerUrl(meta['twitter:image:src'], '', '', 460);
+      if (meta['twitter:image']) considerUrl(meta['twitter:image'], '', '', 450);
+      if (jinaData.ogImage) considerUrl(jinaData.ogImage, '', '', 420);
+      if (jinaData.coverImage) considerUrl(jinaData.coverImage, '', '', 390);
+      if (jinaData.image) considerUrl(jinaData.image, '', '', 340);
+
       if (jinaData.images && typeof jinaData.images === 'object') {
-        const vals = Array.isArray(jinaData.images) ? jinaData.images : Object.values(jinaData.images);
-        for (const v of vals) {
-          const u = typeof v === 'string' ? v : v?.src || v?.url || '';
-          const r = resolveCandidateImageUrl(u, sourceUrl);
-          if (r) return r;
-        }
+        const entries = Array.isArray(jinaData.images) ? jinaData.images : Object.entries(jinaData.images);
+        entries.forEach((entry, idx) => {
+          const alt = Array.isArray(entry) ? String(entry[0] || '') : String(entry?.alt || '');
+          const val = Array.isArray(entry) ? entry[1] : entry;
+          const u = typeof val === 'string' ? val : val?.src || val?.url || '';
+          considerUrl(u, alt, '', Math.max(40, 170 - idx * 8));
+        });
       }
     }
-    // 2. Markdown-Bilder ![Alt](https://...) auswerten
+
+    // 2. Alle Markdown-Bilder ![Alt](https://...) bewerten (statt blind das erste Autoren-Bild oben zu nehmen!)
     const md = String(markdownText || '');
     const mdImgRegex = /!\[([^\]]*)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/gi;
     let m;
+    let mdIdx = 0;
     while ((m = mdImgRegex.exec(md)) !== null) {
-      const alt = (m[1] || '').toLowerCase();
+      const alt = (m[1] || '').trim();
       const candidate = m[2];
-      if (/(logo|icon|avatar|flag|stern|star|rating|author|profil)/i.test(alt)) continue;
-      const resolved = resolveCandidateImageUrl(candidate, sourceUrl);
-      if (resolved) return resolved;
+      const ctxAfter = md.slice(m.index + m[0].length, m.index + m[0].length + 220);
+      considerUrl(candidate, alt, ctxAfter, Math.max(50, 160 - mdIdx * 10));
+      mdIdx++;
+    }
+
+    if (scoredCandidates.length > 0) {
+      scoredCandidates.sort((a, b) => b.score - a.score);
+      if (scoredCandidates[0].score > 0) {
+        return scoredCandidates[0].url;
+      }
     }
   } catch (_) {}
   return '';
@@ -5888,20 +6057,38 @@ function parseSchemaOrgRecipeFromHtml(html, sourceUrl) {
     parseIsoDurationToMinutes(recipeNode.prepTime) + parseIsoDurationToMinutes(recipeNode.cookTime) ||
     25;
 
-  // Bild ermitteln
+  // Bild ermitteln (höchste Auflösung & bevorzugt Querformat-Gerichtsbild, niemals Autoren-Avatar!)
   let imageUrl = '';
   const imgField = recipeNode.image;
-  if (typeof imgField === 'string') {
-    imageUrl = imgField;
-  } else if (Array.isArray(imgField) && imgField.length > 0) {
-    const first = imgField[0];
-    imageUrl = typeof first === 'string' ? first : first?.url || first?.contentUrl || '';
-  } else if (imgField && typeof imgField === 'object') {
-    imageUrl = imgField.url || imgField.contentUrl || '';
-  }
+  const pickBestLdImage = (nodeImg) => {
+    if (!nodeImg) return '';
+    if (typeof nodeImg === 'string') return resolveCandidateImageUrl(nodeImg, sourceUrl);
+    if (Array.isArray(nodeImg)) {
+      let bestU = '';
+      let bestSc = -1;
+      nodeImg.forEach((entry) => {
+        const u = typeof entry === 'string' ? entry : entry?.url || entry?.contentUrl || '';
+        const res = resolveCandidateImageUrl(u, sourceUrl);
+        if (!res) return;
+        const w = parseInt(entry?.width || '0', 10) || 600;
+        const h = parseInt(entry?.height || '0', 10) || 400;
+        const sc = w + (w > h ? 200 : 0);
+        if (sc > bestSc) {
+          bestSc = sc;
+          bestU = res;
+        }
+      });
+      return bestU;
+    }
+    if (typeof nodeImg === 'object') {
+      return resolveCandidateImageUrl(nodeImg.url || nodeImg.contentUrl || '', sourceUrl);
+    }
+    return '';
+  };
+  imageUrl = pickBestLdImage(imgField);
   if (!imageUrl) {
     imageUrl =
-      doc.querySelector('meta[property="og:image"]')?.getAttribute('content') ||
+      extractBestImageFromHtml(html, sourceUrl) ||
       'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80';
   }
 
@@ -5937,8 +6124,10 @@ function parseSchemaOrgRecipeFromHtml(html, sourceUrl) {
   let authorName = hostName;
   if (recipeNode.author) {
     const a = Array.isArray(recipeNode.author) ? recipeNode.author[0] : recipeNode.author;
-    if (typeof a === 'string') authorName = a;
-    else if (a && a.name) authorName = `${a.name} (${hostName})`;
+    const rawAuthor = typeof a === 'string' ? a.trim() : (a && a.name ? String(a.name).trim() : '');
+    if (rawAuthor && !/^(placeholder|admin|author|redaktion|editor|unknown|null|undefined)$/i.test(rawAuthor)) {
+      authorName = rawAuthor.toLowerCase().includes(hostName.toLowerCase()) ? rawAuthor : `${rawAuthor} (${hostName})`;
+    }
   }
 
   const rawKeywords = [];
@@ -6234,29 +6423,175 @@ function parseWprmInlineJsonFromHtml(html, sourceUrl) {
   }
 }
 
+function parseHydrationStateRecipeFromHtml(html, sourceUrl) {
+  if (!html || typeof html !== 'string') return null;
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+    const stateScripts = [];
+    const nextEl = doc.getElementById('__NEXT_DATA__');
+    if (nextEl && nextEl.textContent) stateScripts.push(nextEl.textContent);
+
+    doc.querySelectorAll('script:not([src])').forEach((sc) => {
+      const txt = sc.textContent || '';
+      if (txt.length > 200 && txt.length < 1500000 && /(recipeIngredient|"ingredients"\s*:\s*\[|"preparationSteps"|"instructionSteps")/i.test(txt)) {
+        const m = txt.match(/=\s*(\{[\s\S]+\})\s*;?\s*$/);
+        if (m && m[1]) stateScripts.push(m[1]);
+      }
+    });
+
+    const findHydratedRecipe = (node, depth = 0) => {
+      if (!node || typeof node !== 'object' || depth > 11) return null;
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          const hit = findHydratedRecipe(item, depth + 1);
+          if (hit) return hit;
+        }
+        return null;
+      }
+      const ingsArr =
+        (Array.isArray(node.recipeIngredient) && node.recipeIngredient) ||
+        (Array.isArray(node.ingredients) && node.ingredients) ||
+        (Array.isArray(node.ingredientGroups) && node.ingredientGroups) ||
+        null;
+      const stepsArr =
+        node.recipeInstructions ||
+        node.instructions ||
+        node.preparationSteps ||
+        node.steps ||
+        node.preparation ||
+        null;
+      if (ingsArr && ingsArr.length >= 1 && stepsArr) {
+        return { node, ingsArr, stepsArr };
+      }
+      for (const k of Object.keys(node)) {
+        if (k === 'apolloState' || k === '__APOLLO_STATE__' || k === 'props' || k === 'pageProps' || k === 'data' || k === 'recipe' || k === 'article' || k === 'content' || depth <= 4) {
+          const hit = findHydratedRecipe(node[k], depth + 1);
+          if (hit) return hit;
+        }
+      }
+      return null;
+    };
+
+    for (const rawJson of stateScripts) {
+      try {
+        const root = JSON.parse(rawJson);
+        const found = findHydratedRecipe(root, 0);
+        if (!found) continue;
+
+        const rNode = found.node;
+        const ingredients = [];
+        found.ingsArr.forEach((entry) => {
+          if (typeof entry === 'string') {
+            const p = parseIngredientLine(entry);
+            if (p && p.name) ingredients.push(p);
+          } else if (entry && Array.isArray(entry.ingredients)) {
+            const grp = cleanImportedRecipeText(entry.header || entry.title || entry.name || '');
+            entry.ingredients.forEach((sub) => {
+              const line = typeof sub === 'string'
+                ? sub
+                : `${sub.amount || sub.quantity || ''} ${sub.unit || ''} ${sub.name || sub.title || sub.ingredient || ''}`.trim();
+              const p = parseIngredientLine(line);
+              if (p && p.name) {
+                if (grp) p.group = grp;
+                ingredients.push(p);
+              }
+            });
+          } else if (entry && typeof entry === 'object') {
+            const line = `${entry.amount || entry.quantity || ''} ${entry.unit || ''} ${entry.name || entry.title || entry.ingredient || entry.text || ''}`.trim();
+            const p = parseIngredientLine(line);
+            if (p && p.name) ingredients.push(p);
+          }
+        });
+
+        const steps = [];
+        const pushStep = (st) => {
+          if (!st) return;
+          if (typeof st === 'string') {
+            st.split(/\r?\n/).forEach((line) => {
+              const c = cleanImportedRecipeText(line).replace(/^\d+[.)]\s*/, '');
+              if (c.length > 6 && !steps.includes(c)) steps.push(c);
+            });
+          } else if (Array.isArray(st)) {
+            st.forEach(pushStep);
+          } else if (typeof st === 'object') {
+            pushStep(st.text || st.description || st.instruction || st.steps || st.itemListElement);
+          }
+        };
+        pushStep(found.stepsArr);
+
+        if (ingredients.length >= 2 && steps.length >= 1) {
+          let hostName = 'Web-Import';
+          try { hostName = new URL(sourceUrl).hostname.replace(/^www\./i, ''); } catch (_) {}
+          const title = cleanImportedRecipeText(
+            rNode.title || rNode.name || rNode.headline || doc.querySelector('h1')?.textContent || 'Importiertes Rezept'
+          );
+          const imageUrl =
+            resolveCandidateImageUrl(
+              (typeof rNode.image === 'string' ? rNode.image : rNode.image?.url || rNode.imageUrl || rNode.heroImage?.url || ''),
+              sourceUrl
+            ) || extractBestImageFromHtml(html, sourceUrl);
+          return sanitizeAndVerifyExtractedRecipe(
+            {
+              title,
+              description: cleanImportedRecipeText(rNode.description || rNode.teaser || extractMetaDescriptionFromHtml(html) || ''),
+              prepTime: parseInt(rNode.totalTime || rNode.prepTime || rNode.duration || '25', 10) || 25,
+              portions: parseInt(rNode.servings || rNode.portions || rNode.recipeYield || '4', 10) || 4,
+              author: hostName,
+              sourceType: 'web',
+              sourceUrl,
+              imageUrl,
+              tags: [hostName, 'Web-Import'],
+              ingredients,
+              steps
+            },
+            sourceUrl
+          );
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+  return null;
+}
+
 function parseHeadingBasedRecipeHtml(html, sourceUrl) {
   if (!html) return null;
   try {
     const parser = new DOMParser();
     const doc = parser.parseFromString(html, 'text/html');
-    const ogImage = doc.querySelector('meta[property="og:image"], meta[name="twitter:image"]')?.getAttribute('content') || '';
+    const bestDishImage = extractBestImageFromHtml(html, sourceUrl);
+    const metaDesc = extractMetaDescriptionFromHtml(html);
     const ogTitle = doc.querySelector('meta[property="og:title"], meta[name="twitter:title"]')?.getAttribute('content') || '';
 
-    doc.querySelectorAll('script, style, nav, footer, header, aside, form, noscript, iframe, svg').forEach((el) => el.remove());
+    doc.querySelectorAll('script, style, nav, footer, header, aside, form, noscript, iframe, svg, .comments, #comments').forEach((el) => el.remove());
 
     const rawTitle = cleanImportedRecipeText(
       doc.querySelector('[itemprop="name"], h1.recipe-title, h1.entry-title, h1')?.textContent ||
       ogTitle ||
       doc.title ||
       'Importiertes Rezept'
-    ).replace(/\s*[-|–•].*$/, '').trim();
+    ).replace(/\s+\|\s+.*$/, '').trim();
+
+    const bodyTextForMeta = cleanImportedRecipeText((doc.querySelector('article, main') || doc.body)?.textContent || '');
+    let portions = 4;
+    const portM = bodyTextForMeta.match(/(?:zutaten\s+für|für|ergibt)\s+(\d+)\s*(?:portionen|personen|teller|stück|stk)/i);
+    if (portM) {
+      const pVal = parseInt(portM[1], 10);
+      if (pVal >= 1 && pVal <= 40) portions = pVal;
+    }
+    let prepTime = 25;
+    const timeM = bodyTextForMeta.match(/(?:in\s+nur|zubereitungszeit:?|gesamtzeit:?|dauer:?)\s*(\d+)\s*(?:minuten|min\.?)\b/i);
+    if (timeM) {
+      const tVal = parseInt(timeM[1], 10);
+      if (tVal >= 3 && tVal <= 360) prepTime = tVal;
+    }
 
     const ingredients = [];
     const steps = [];
 
     // 1. Prüfe Microdata & universelle Rezept-Selektoren (alle gängigen Rezeptportale & Blogs)
     const microIngEls = doc.querySelectorAll(
-      '[itemprop="recipeIngredient"], [itemprop="ingredients"], .recipe-ingredients li, .ingredients-list li, .ingredient-list li, ul.ingredients li'
+      '[itemprop="recipeIngredient"], [itemprop="ingredients"], .recipe-ingredients li, .ingredients-list li, .ingredient-list li, ul.ingredients li, [class*="ingredient-item" i], [class*="ingredients__item" i]'
     );
     if (microIngEls.length >= 2) {
       microIngEls.forEach((el) => {
@@ -6295,7 +6630,7 @@ function parseHeadingBasedRecipeHtml(html, sourceUrl) {
     }
 
     const microStepEls = doc.querySelectorAll(
-      '[itemprop="recipeInstructions"] li, [itemprop="recipeInstructions"] p, .recipe-instructions li, .recipe-instructions p, .instructions li, .preparation li, .preparation p'
+      '[itemprop="recipeInstructions"] li, [itemprop="recipeInstructions"] p, .recipe-instructions li, .recipe-instructions p, .instructions li, .preparation li, .preparation p, [class*="instruction-step" i], [class*="preparation__step" i]'
     );
     if (microStepEls.length >= 1) {
       microStepEls.forEach((el) => {
@@ -6306,18 +6641,39 @@ function parseHeadingBasedRecipeHtml(html, sourceUrl) {
       });
     }
 
-    const allHeadings = Array.from(doc.querySelectorAll('h1, h2, h3, h4, h5, strong, b, dt'));
-    const ingHeading = allHeadings.find((h) => /^(zutaten|ingredients|das brauchst du|zutatenliste|einkaufsliste)\b/i.test(cleanImportedRecipeText(h.textContent)));
-    const stepHeading = allHeadings.find((h) => /^(zubereitung|anleitung|so geht'?s|schritt für schritt|zubereitungsschritte|instructions|directions|preparation)\b/i.test(cleanImportedRecipeText(h.textContent)));
+    // 3. Redaktionelle Artikel & Magazine (z.B. freundin.de, brigitte.de, bunte.de, stern.de, eatsmarter.de)
+    const allHeadings = Array.from(doc.querySelectorAll('h1, h2, h3, h4, h5, p > strong, p > b, dt'));
+    const ingHeading = allHeadings.find((h) => {
+      const t = cleanImportedRecipeText(h.textContent);
+      return t.length <= 75 && /^(?:die\s+)?(zutaten|ingredients|das brauchst du|das brauchen sie|zutatenliste|einkaufsliste)\b/i.test(t);
+    });
+    const stepHeading = allHeadings.find((h) => {
+      const t = cleanImportedRecipeText(h.textContent);
+      return t.length <= 85 && /^(?:die\s+|und\s+)?(zubereitung|anleitung|so geht'?s|so wird'?s gemacht|und so gelingt|schritt für schritt|zubereitungsschritte|instructions|directions|preparation)\b/i.test(t);
+    });
 
     if (ingredients.length < 2 && ingHeading) {
-      let curr = ingHeading.closest('h1, h2, h3, h4, h5, p, div, section') || ingHeading;
+      let curr = ingHeading.closest('h1, h2, h3, h4, h5, p, dt') || ingHeading;
       let sibling = curr.nextElementSibling;
       let guard = 0;
-      while (sibling && guard < 15) {
+      let currentGroup = '';
+      while (sibling && guard < 24) {
         guard++;
-        if (/^(H1|H2|H3|H4)$/i.test(sibling.tagName) && /(zubereitung|anleitung|schritt|nährwert|tipp)/i.test(sibling.textContent)) {
+        const sibText = cleanImportedRecipeText(sibling.textContent);
+        if (
+          /^(H1|H2|H3|H4)$/i.test(sibling.tagName) &&
+          /(zubereitung|anleitung|so geht|so wird|schritt|nährwert|tipp|ähnliche|mehr zum thema)/i.test(sibText)
+        ) {
           break;
+        }
+        if (sibling === stepHeading || (stepHeading && sibling.contains(stepHeading))) {
+          break;
+        }
+        // Zwischen-Überschriften wie "Für die Pasta:", "Für die Joghurtsoße:", "Außerdem:"
+        if (/^(P|H4|H5|DIV)$/i.test(sibling.tagName) && sibling.querySelectorAll('li').length === 0 && sibText.length <= 48 && /:$/.test(sibText)) {
+          currentGroup = sibText.replace(/:$/, '').trim();
+          sibling = sibling.nextElementSibling;
+          continue;
         }
         const lis = Array.from(sibling.querySelectorAll('li, tr'));
         if (lis.length > 0) {
@@ -6325,33 +6681,52 @@ function parseHeadingBasedRecipeHtml(html, sourceUrl) {
             const line = cleanImportedRecipeText(li.textContent);
             if (line && line.length > 1 && line.length < 140) {
               const p = parseIngredientLine(line);
-              if (p && p.name) ingredients.push(p);
+              if (p && p.name) {
+                if (currentGroup) p.group = currentGroup;
+                ingredients.push(p);
+              }
             }
           });
-          if (ingredients.length >= 2) break;
+        } else if (/^P$/i.test(sibling.tagName) && sibling.innerHTML.includes('<br')) {
+          sibling.innerHTML.split(/<br\s*\/?>/i).forEach((rawPart) => {
+            const line = cleanImportedRecipeText(rawPart.replace(/<[^>]+>/g, ' '));
+            if (line && line.length > 1 && line.length < 130) {
+              const p = parseIngredientLine(line);
+              if (p && p.name) {
+                if (currentGroup) p.group = currentGroup;
+                ingredients.push(p);
+              }
+            }
+          });
         }
         sibling = sibling.nextElementSibling;
       }
     }
 
     if (steps.length < 1 && stepHeading) {
-      let curr = stepHeading.closest('h1, h2, h3, h4, h5, p, div, section') || stepHeading;
+      let curr = stepHeading.closest('h1, h2, h3, h4, h5, p, dt') || stepHeading;
       let sibling = curr.nextElementSibling;
       let guard = 0;
-      while (sibling && guard < 20) {
+      while (sibling && guard < 22) {
         guard++;
-        if (/^(H1|H2|H3)$/i.test(sibling.tagName) && /(ähnliche|kommentare|bewertung|drucken|autor)/i.test(sibling.textContent)) {
+        const sibText = cleanImportedRecipeText(sibling.textContent);
+        // Stoppe sauber bei redaktionellen Folge-Überschriften ("So gelingt das Rezept auch ohne Fleisch", "Mehr zum Thema", "Ähnliche Rezepte")
+        if (/^(H1|H2|H3)$/i.test(sibling.tagName)) {
+          if (steps.length >= 1 || /(ähnliche|mehr zum thema|das könnte|weitere|kommentare|bewertung|drucken|autor|variante|ohne fleisch|tipp)/i.test(sibText)) {
+            break;
+          }
+        }
+        if (/^(themen\s*\||mehr zum thema|das könnte sie auch interessieren|ähnliche artikel)/i.test(sibText)) {
           break;
         }
-        const lis = sibling.matches('ol, ul') ? Array.from(sibling.querySelectorAll('li')) : Array.from(sibling.querySelectorAll('li'));
+        const lis = sibling.matches('ol, ul') ? Array.from(sibling.querySelectorAll('li')) : Array.from(sibling.querySelectorAll('ol li, ul li'));
         if (lis.length > 0) {
           lis.forEach((li) => {
             const t = cleanImportedRecipeText(li.textContent).replace(/^\d+[.)]\s*/, '');
             if (t && t.length > 8 && !steps.includes(t)) steps.push(t);
           });
-        } else if (sibling.matches('p, div')) {
-          const t = cleanImportedRecipeText(sibling.textContent);
-          if (t && t.length > 15 && !steps.includes(t)) steps.push(t);
+        } else if (sibling.matches('p, div') && sibText.length > 18) {
+          if (!steps.includes(sibText)) steps.push(sibText);
         }
         sibling = sibling.nextElementSibling;
       }
@@ -6374,35 +6749,61 @@ function parseHeadingBasedRecipeHtml(html, sourceUrl) {
     } catch (_) {}
 
     const imageUrl =
-      ogImage ||
-      doc.querySelector('article img, main img')?.getAttribute('src') ||
+      bestDishImage ||
       'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80';
 
-    return {
-      title: rawTitle || 'Importiertes Rezept',
-      category: detectRecipeCategory(rawTitle, ingredients, []),
-      prepTime: 25,
-      portions: 4,
-      author: hostName,
-      sourceType: 'web',
-      sourceUrl,
-      imageUrl,
-      tags: ['Web-Import', hostName],
-      nutrition: null,
-      ingredients,
-      steps
-    };
+    return sanitizeAndVerifyExtractedRecipe(
+      {
+        title: rawTitle || 'Importiertes Rezept',
+        description: metaDesc || '',
+        category: detectRecipeCategory(rawTitle, ingredients, []),
+        prepTime,
+        portions,
+        author: hostName,
+        sourceType: 'web',
+        sourceUrl,
+        imageUrl,
+        tags: ['Web-Import', hostName],
+        nutrition: null,
+        ingredients,
+        steps
+      },
+      sourceUrl
+    );
   } catch (_) {
     return null;
   }
 }
 
+function decodeHtmlEntitiesPreserveNewlines(str) {
+  if (!str) return '';
+  const txt = document.createElement('textarea');
+  txt.innerHTML = String(str);
+  return txt.value
+    .replace(/\r\n/g, '\n')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function stripMarkdownInlineLinks(str) {
+  return String(str || '')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .trim();
+}
+
 function parseStructuredRecipeText(rawText, sourceUrl = '') {
   if (!rawText) return null;
-  let text = decodeHtmlEntities(String(rawText));
+  // WICHTIG: Zeilenumbrüche (\n) UNBEDINGT beibehalten, damit ### Zutaten: / ### Zubereitung: & Listen zeilenweise erkannt werden!
+  let text = decodeHtmlEntitiesPreserveNewlines(String(rawText));
+  let explicitHeaderTitle = '';
 
   // Extrahiere Instagram / Facebook / TikTok Caption aus Jina-Header oder og:description / Title falls vorhanden:
-  // z.B. Title: Nadine Moll on Instagram: "Chicken Teriyaki Sandwich ... "
   let authorFromHeader = '';
   const igTitleMatch =
     text.match(/Title:\s*([^\n"]+?)\s+on\s+(?:Instagram|Facebook|TikTok):\s*"([\s\S]+?)"(?:\n|$)/i) ||
@@ -6411,16 +6812,23 @@ function parseStructuredRecipeText(rawText, sourceUrl = '') {
     authorFromHeader = igTitleMatch[1].trim();
     text = igTitleMatch[2].trim();
   } else {
+    const tMatch = text.match(/^Title:\s*(.+)$/im);
+    if (tMatch && tMatch[1]) {
+      explicitHeaderTitle = stripMarkdownInlineLinks(tMatch[1]).replace(/\s+\|\s+.*$/, '').trim();
+    }
     const markdownIdx = text.indexOf('Markdown Content:');
     if (markdownIdx !== -1) {
-      const titleLine = text.match(/Title:\s*(.+)/i);
-      const bodyPart = text.slice(markdownIdx + 'Markdown Content:'.length).trim();
-      text = (titleLine ? titleLine[1] + '\n' : '') + bodyPart;
+      text = text.slice(markdownIdx + 'Markdown Content:'.length).trim();
+    } else {
+      text = text.replace(/^Title:\s*.+$/im, '').trim();
     }
   }
 
-  // Entferne Hashtag-Blöcke am Ende
-  text = text.replace(/(?:\s+#[A-Za-zÄÖÜäöüß0-9_]+){3,}[\s\S]*$/g, '').trim();
+  // Entferne Hashtag-Blöcke & Magazin-Footer ("Mehr zum Thema", "Themen |", "Magazin Abo") am Ende
+  text = text
+    .replace(/(?:\s+#[A-Za-zÄÖÜäöüß0-9_]+){3,}[\s\S]*$/g, '')
+    .replace(/\n(?:#+\s*)?(?:mehr zum thema|das könnte sie auch interessieren|ähnliche rezepte|ähnliche artikel|themen\s*\||magazin abo)[\s\S]*$/i, '')
+    .trim();
 
   // Portionen erkennen ("Zutaten für 4 Stück:", "Für 4 Portionen")
   let portions = 4;
@@ -6438,16 +6846,31 @@ function parseStructuredRecipeText(rawText, sourceUrl = '') {
     if (tNum >= 3 && tNum <= 240) prepTime = tNum;
   }
 
-  // Normalisiere Inline-Aufzählungszeichen (◾️, ▪️, ▫️, •, 👉, 🔹, ✅) in echte Zeilenumbrüche
+  // Nährwerte aus Markdown-Tabellen erkennen (z.B. "| Kalorien | 925 kcal |", "| Proteine | 40 g |")
+  let nutrition = null;
+  const mdKcal = text.match(/\|\s*(?:Kalorien|Brennwert|Energie)\s*\|\s*(\d+)\s*kcal/i);
+  const mdProt = text.match(/\|\s*(?:Proteine?|Eiweiß)\s*\|\s*(\d+(?:[.,]\d+)?)\s*g/i);
+  const mdFat = text.match(/\|\s*Fett\s*\|\s*(\d+(?:[.,]\d+)?)\s*g/i);
+  const mdCarb = text.match(/\|\s*Kohlenhydrate\s*\|\s*(\d+(?:[.,]\d+)?)\s*g/i);
+  if (mdKcal || mdProt || mdFat || mdCarb) {
+    nutrition = {
+      kcal: mdKcal ? parseInt(mdKcal[1], 10) : '–',
+      carbs: mdCarb ? `${mdCarb[1].replace('.', ',')} g` : '–',
+      protein: mdProt ? `${mdProt[1].replace('.', ',')} g` : '–',
+      fat: mdFat ? `${mdFat[1].replace('.', ',')} g` : '–',
+      basis: 'pro Portion (Originalangabe)'
+    };
+  }
+
+  // Normalisiere Inline-Aufzählungszeichen (◾️, ▪️, ▫️, •, 👉, 🔹, ✅) in echte Zeilenumbrüche (ohne Datumsangaben zu zerschneiden!)
   const normalized = text
     .replace(/\r\n/g, '\n')
-    .replace(/\s*(◾️?|▪️?|▫️?|•|👉|🔹|🔸|✅|☑️|➖)\s*/g, '\n• ')
-    .replace(/\s+(\d+[.)]\s+)/g, '\n$1');
+    .replace(/[^\S\n]*(◾️?|▪️?|▫️?|•|👉|🔹|🔸|✅|☑️|➖)[^\S\n]*/g, '\n• ');
 
-  const zutatenMatch = normalized.match(/(?:^|\n)\s*[^a-zA-ZÄÖÜäöüß0-9\n]*\s*(?:zutaten|ingredients|das brauchst du|du brauchst|ihr braucht|einkaufsliste)(?:\s+für\s+[^\n:]+)?\s*:?\s*(?:\n|$)/i);
-  const zubereitungMatch = normalized.match(/(?:^|\n)\s*[^a-zA-ZÄÖÜäöüß0-9\n]*\s*(?:zubereitung|anleitung|so geht'?s|so wird'?s gemacht|schritt für schritt|zubereitungsschritte|instructions|directions|method)\s*:?\s*(?:\n|$)/i);
+  const zutatenMatch = normalized.match(/(?:^|\n)\s*(?:#+\s*|\*\*|__)?[^a-zA-ZÄÖÜäöüß0-9\n]*\s*(?:die\s+)?(?:zutaten|ingredients|das brauchst du|das brauchen sie|du brauchst|ihr braucht|einkaufsliste)(?:\s+für\s+[^\n:]+)?\s*:?(?:\*\*|__)?\s*(?:\n|$)/i);
+  const zubereitungMatch = normalized.match(/(?:^|\n)\s*(?:#+\s*|\*\*|__)?[^a-zA-ZÄÖÜäöüß0-9\n]*\s*(?:die\s+|und\s+)?(?:zubereitung|anleitung|so geht'?s|so wird'?s gemacht|und so gelingt[^\n:]{0,35}|schritt für schritt|zubereitungsschritte|instructions|directions|method)\s*:?(?:\*\*|__)?\s*(?:\n|$)/i);
 
-  let title = '';
+  let title = explicitHeaderTitle || '';
   const ingredients = [];
   const steps = [];
 
@@ -6457,13 +6880,18 @@ function parseStructuredRecipeText(rawText, sourceUrl = '') {
       : zubereitungMatch
         ? normalized.slice(0, zubereitungMatch.index).trim()
         : '';
-    if (beforeZutaten) {
-      const preLines = beforeZutaten
-        .split('\n')
-        .map((l) => l.replace(/^[\s•\-*✨🔥😍🤤👌🥖🍗🥗🍝🍲🥘🍕🌮🍔🥪❤️]+/, '').replace(/[\s✨🔥😍🤤👌🥖🍗🥗🍝🍲🥘🍕🌮🍔🥪❤️]+$/, '').trim())
-        .filter((l) => l.length >= 3 && !/^(title:|url source:|markdown content:)/i.test(l));
-      if (preLines.length > 0) {
-        title = preLines[0].split(/\s+[-–|]\s+/)[0].slice(0, 85).trim();
+    if (!title && beforeZutaten) {
+      const h1Line = beforeZutaten.match(/^#\s+(.+)$/m);
+      if (h1Line && h1Line[1]) {
+        title = stripMarkdownInlineLinks(h1Line[1]).slice(0, 110).trim();
+      } else {
+        const preLines = beforeZutaten
+          .split('\n')
+          .map((l) => stripMarkdownInlineLinks(l).replace(/^[\s•\-*✨🔥😍🤤👌🥖🍗🥗🍝🍲🥘🍕🌮🍔🥪❤️]+/, '').trim())
+          .filter((l) => l.length >= 4 && !/^(title:|url source:|markdown content:|\d+\.\s|mode\b|suche\b|abo\b)/i.test(l));
+        if (preLines.length > 0) {
+          title = preLines[0].split(/\s+[-–|]\s+/)[0].slice(0, 95).trim();
+        }
       }
     }
 
@@ -6507,11 +6935,11 @@ function parseStructuredRecipeText(rawText, sourceUrl = '') {
     let currentGroup = '';
     ingBlock
       .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean)
+      .map((l) => stripMarkdownInlineLinks(l).replace(/^\*\*|\*\*$/g, '').trim())
+      .filter((l) => l && !/^!\[/.test(l) && !/^(anzeige|werbung|sponsored)$/i.test(l))
       .forEach((line) => {
-        if (/^(für\s+d[iea][^\n:]{2,35}|sauce|dressing|marinade|teig|belag|topping)\s*:$/i.test(line)) {
-          currentGroup = line.replace(/:$/, '').trim();
+        if (/^(?:#+\s*)?(für\s+d[iea][^\n:]{2,42}|außerdem|sauce|soße|dressing|marinade|teig|belag|topping|garnitur)\s*:?$/i.test(line)) {
+          currentGroup = line.replace(/^#+\s*/, '').replace(/:$/, '').trim();
           return;
         }
         const parsedIng = parseIngredientLine(line);
@@ -6521,15 +6949,19 @@ function parseStructuredRecipeText(rawText, sourceUrl = '') {
         }
       });
 
-    stepBlock
-      .split('\n')
-      .map((l) => l.replace(/^(\d+[.)]|•|-|\*)\s*/, '').trim())
-      .filter((l) => l.length > 4 && !/^#[A-Za-z0-9_]+/.test(l))
-      .forEach((line) => {
-        if (!steps.includes(line)) {
-          steps.push(line);
-        }
-      });
+    const rawStepLines = stepBlock.split('\n');
+    for (const rawStLine of rawStepLines) {
+      const trimmedRaw = rawStLine.trim();
+      if (!trimmedRaw) continue;
+      if (/^#{1,3}\s+\S/.test(trimmedRaw) && steps.length >= 1) {
+        break;
+      }
+      if (/^!\[/.test(trimmedRaw) || /^(foto:|bild:|quelle:|credit:|anzeige$|werbung$)/i.test(trimmedRaw)) continue;
+      const line = stripMarkdownInlineLinks(trimmedRaw.replace(/^(\d+[.)]|•|-|\*)\s+/, '')).trim();
+      if (line.length > 6 && !/^#[A-Za-z0-9_]+/.test(line) && !steps.includes(line)) {
+        steps.push(line);
+      }
+    }
   } else {
     // Heuristik für Instagram/Facebook/TikTok Captions oder Textseiten OHNE explizite "Zutaten:"-Überschrift:
     const allLines = filterOutConsentAndNavLines(normalized.split('\n').map((l) => l.trim()).filter(Boolean));
@@ -6563,6 +6995,7 @@ function parseStructuredRecipeText(rawText, sourceUrl = '') {
     author: authorFromHeader || undefined,
     portions,
     prepTime,
+    nutrition,
     ingredients,
     steps
   };
@@ -6817,7 +7250,7 @@ async function importFromWebsiteUrl() {
       parsed = await fetchChefkochRecipeByUrlOrId(url);
     }
 
-    // STUFE 2: Direktes HTML laden -> Schema.org JSON-LD / Microdata -> WPRM -> WordPress -> Heading-Parser
+    // STUFE 2: Direktes HTML laden -> Schema.org JSON-LD / Microdata -> Next.js/Hydration -> WPRM -> WordPress -> Heading-Parser
     if (!parsed) {
       rawHtml = (await fetchUrlContentWithCorsFallback(url)) || '';
       if (rawHtml) {
@@ -6828,12 +7261,14 @@ async function importFromWebsiteUrl() {
         if (isCompleteRecipe(schemaCandidate)) {
           parsed = schemaCandidate;
         } else {
-          const wprmCandidate = parseWprmInlineJsonFromHtml(rawHtml, url);
+          const hydratedCandidate = parseHydrationStateRecipeFromHtml(rawHtml, url);
+          const wprmCandidate = !isCompleteRecipe(hydratedCandidate) ? parseWprmInlineJsonFromHtml(rawHtml, url) : null;
           const wpCandidate = !isCompleteRecipe(wprmCandidate) ? parseWordPressRecipeHtml(rawHtml, '', url, null) : null;
           const headCandidate = !isCompleteRecipe(wpCandidate) ? parseHeadingBasedRecipeHtml(rawHtml, url) : null;
           parsed =
-            [schemaCandidate, wprmCandidate, wpCandidate, headCandidate].find((c) => isCompleteRecipe(c)) ||
+            [schemaCandidate, hydratedCandidate, wprmCandidate, wpCandidate, headCandidate].find((c) => isCompleteRecipe(c)) ||
             schemaCandidate ||
+            hydratedCandidate ||
             wprmCandidate ||
             wpCandidate ||
             headCandidate ||
@@ -6842,20 +7277,21 @@ async function importFromWebsiteUrl() {
       }
     }
 
-    // STUFE 2.5: Falls KI-Key aktiv ist und HTML-Parser unvollständig war -> Gemini AI direkt auf bereinigtem HTML-Text
-    if (state.household.geminiKey && !isCompleteRecipe(parsed) && rawHtml) {
+    // STUFE 2.5: Falls KI-Key (oder Backup-Key) aktiv ist und HTML-Parser unvollständig war -> KI direkt auf bereinigtem HTML-Text
+    const activeImportAiKey = String(state.household?.geminiKey || state.household?.backupAiKey || '').trim();
+    if (activeImportAiKey && !isCompleteRecipe(parsed) && rawHtml) {
       if (statusEl) statusEl.textContent = '✨ KI analysiert Webseite und trennt Beschreibung, Zutaten & Zubereitung...';
       const readableText = extractReadableTextFromHtml(rawHtml);
       if (readableText && readableText.length > 80) {
-        const aiRes = await extractRecipeWithGeminiAI(readableText, url);
+        const aiRes = await extractRecipeWithGeminiAI(readableText, url, '', activeImportAiKey);
         if (aiRes.ok && aiRes.recipe && (aiRes.recipe.ingredients.length > 0 || aiRes.recipe.steps.length > 0)) {
           parsed = {
             ...aiRes.recipe,
             imageUrl:
               bestCoverImage ||
               (isLikelyDishImageUrl(aiRes.recipe.imageUrl) ? aiRes.recipe.imageUrl : '') ||
-              parsed?.imageUrl ||
-              'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
+              (isLikelyDishImageUrl(parsed?.imageUrl) ? parsed.imageUrl : '') ||
+              '',
             tags: ['KI-Import', hostTag]
           };
         }
@@ -6893,7 +7329,7 @@ async function importFromWebsiteUrl() {
       try {
         const cleanTarget = isSocialMediaRecipeUrl(url) ? url.split('?')[0] : url;
         const jinaRes = await fetch(`https://r.jina.ai/${cleanTarget}`, {
-          headers: { Accept: 'application/json' }
+          headers: { Accept: 'application/json', 'X-With-Images-Summary': 'true' }
         });
         if (jinaRes.ok) {
           const jinaJson = await jinaRes.json();
@@ -6903,11 +7339,26 @@ async function importFromWebsiteUrl() {
           if (jinaDishImg && !bestCoverImage) {
             bestCoverImage = jinaDishImg;
           }
+          if (!bestMetaDesc && (data.description || data.metadata?.['og:description'] || data.metadata?.description)) {
+            bestMetaDesc = decodeHtmlEntities(data.description || data.metadata?.['og:description'] || data.metadata?.description || '');
+          }
+          if (data.ldJson && !isCompleteRecipe(parsed)) {
+            try {
+              const ldHtml = `<script type="application/ld+json">${JSON.stringify(data.ldJson)}<\/script>`;
+              const ldParsed = parseSchemaOrgRecipeFromHtml(ldHtml, url);
+              if (isCompleteRecipe(ldParsed)) {
+                parsed = {
+                  ...ldParsed,
+                  imageUrl: bestCoverImage || ldParsed.imageUrl
+                };
+              }
+            } catch (_) {}
+          }
 
-          let extracted = null;
-          if (state.household.geminiKey && combinedText.length > 60) {
+          let extracted = isCompleteRecipe(parsed) ? parsed : null;
+          if (activeImportAiKey && combinedText.length > 60) {
             if (statusEl) statusEl.textContent = '✨ KI ordnet Beschreibung, Titelbild, Zutaten & Zubereitung zu...';
-            const aiRes = await extractRecipeWithGeminiAI(combinedText, url);
+            const aiRes = await extractRecipeWithGeminiAI(combinedText, url, '', activeImportAiKey);
             if (aiRes.ok && aiRes.recipe) {
               extracted = aiRes.recipe;
             }
@@ -6919,8 +7370,8 @@ async function importFromWebsiteUrl() {
 
           if (extracted && (extracted.ingredients?.length > 0 || extracted.steps?.length > 0)) {
             parsed = {
-              title: extracted.title || data.title || 'Importiertes Rezept',
-              description: extracted.description || bestMetaDesc || '',
+              title: (extracted.title && extracted.title !== 'Importiertes Rezept' ? extracted.title : data.title) || 'Importiertes Rezept',
+              description: extracted.description || data.description || bestMetaDesc || '',
               category: extracted.category || detectRecipeCategory(extracted.title || data.title || '', extracted.ingredients, []),
               prepTime: extracted.prepTime || 25,
               portions: extracted.portions || 4,
@@ -6930,9 +7381,9 @@ async function importFromWebsiteUrl() {
               imageUrl:
                 bestCoverImage ||
                 (isLikelyDishImageUrl(extracted.imageUrl) ? extracted.imageUrl : '') ||
-                parsed?.imageUrl ||
-                'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
-              tags: [state.household.geminiKey ? 'KI-Import' : 'Web-Import', hostTag],
+                (isLikelyDishImageUrl(parsed?.imageUrl) ? parsed.imageUrl : '') ||
+                '',
+              tags: [activeImportAiKey ? 'KI-Import' : 'Web-Import', hostTag],
               nutrition: extracted.nutrition || null,
               ingredients: extracted.ingredients,
               steps: extracted.steps
@@ -6944,7 +7395,9 @@ async function importFromWebsiteUrl() {
 
     if (parsed) {
       if (!parsed.description && bestMetaDesc) parsed.description = bestMetaDesc;
-      if (!parsed.imageUrl && bestCoverImage) parsed.imageUrl = bestCoverImage;
+      if (bestCoverImage && (!parsed.imageUrl || !isLikelyDishImageUrl(parsed.imageUrl) || isGenericPlaceholderDishImg(parsed.imageUrl))) {
+        parsed.imageUrl = bestCoverImage;
+      }
       parsed = sanitizeAndVerifyExtractedRecipe(parsed, url);
     }
 
@@ -7565,10 +8018,10 @@ function parseIngredientLine(line) {
 
   const knownUnits = /^(g|kg|mg|ml|l|cl|dl|el|esslöffel|tl|teelöffel|stk\.?|stück|prise|prisen|bund|bd\.?|dose|dosen|pck\.?|päckchen|packung|pkg\.?|becher|glas|gläser|zehe|zehen|knolle|knollen|scheibe|scheiben|zweig|zweige|blatt|blätter|etwas|n\.\s*b\.?|nach\s+bedarf|handvoll|tasse|tassen|beutel|kopf|stange|stangen|würfel|tropfen)\b/i;
 
-  // Gemischte Brüche wie "1 1/2 TL" oder "1 ½ EL"
-  const mixedFrac = clean.match(/^(\d+)\s+(1\/2|½|1\/4|¼|3\/4|¾)\s+(.+)$/);
+  // Gemischte Brüche wie "2½ EL", "1 1/2 TL" oder "1 ½ EL" (auch OHNE Leerzeichen zwischen Ganzzahl und Bruch!)
+  const mixedFrac = clean.match(/^(\d+)\s*(1\/2|½|1\/4|¼|3\/4|¾|1\/3|⅓|2\/3|⅔)\s+(.+)$/);
   if (mixedFrac) {
-    const map = { '1/2': 0.5, '½': 0.5, '1/4': 0.25, '¼': 0.25, '3/4': 0.75, '¾': 0.75 };
+    const map = { '1/2': 0.5, '½': 0.5, '1/4': 0.25, '¼': 0.25, '3/4': 0.75, '¾': 0.75, '1/3': 0.33, '⅓': 0.33, '2/3': 0.67, '⅔': 0.67 };
     const totalAmt = parseInt(mixedFrac[1], 10) + (map[mixedFrac[2]] || 0.5);
     const rest = mixedFrac[3].trim();
     const uMatch = rest.match(knownUnits);
@@ -9739,6 +10192,7 @@ function renderHouseholdNotificationsCard() {
 function renderHouseholdSettings() {
   if (typeof updateHeaderHouseholdAvatar === 'function') updateHeaderHouseholdAvatar();
   if (typeof renderHouseholdPantrySettingCard === 'function') renderHouseholdPantrySettingCard();
+  if (typeof renderHouseholdDietPrefsCard === 'function') renderHouseholdDietPrefsCard();
   renderHouseholdNotificationsCard();
   const codeInput = document.getElementById('householdCodeInput');
   const memberInput = document.getElementById('memberNameInput');
@@ -10354,6 +10808,9 @@ async function applyIncomingSyncData(remote, silentRender = false) {
   }
 
   state.recipes = Array.from(map.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  if (typeof autoHealSavedAvatarRecipeImages === 'function') {
+    setTimeout(() => autoHealSavedAvatarRecipeImages(), 250);
+  }
 
   if (Array.isArray(remote.shoppingList)) {
     // Artikel-für-Artikel-Merge: Kein Artikel geht verloren, selbst wenn beide im Supermarkt gleichzeitig tippen!
@@ -11015,14 +11472,22 @@ async function importContextualOnlineRecipe(scope, idx) {
   }
 }
 
+function clearPantryOnlineSearchInput() {
+  state.pantryOnlineLastQuery = '';
+  state.pantryOnlineResults = [];
+  const inp = document.getElementById('pantryOnlineQueryInput');
+  if (inp) inp.value = '';
+  renderPantryTab();
+}
+
 async function executePantryOnlineRecipeSearch(overrideQuery = '') {
   const inp = document.getElementById('pantryOnlineQueryInput');
-  const defaultStockTerms = (state.pantryItems || [])
-    .filter((p) => (Number(p?.remainingAmount) || 0) > 0)
-    .slice(0, 2)
-    .map((p) => p.name)
-    .join(' ');
-  const query = String(overrideQuery || inp?.value || defaultStockTerms || 'Schnelles Pfannengericht').trim();
+  const query = String(overrideQuery || inp?.value || '').trim();
+  if (!query) {
+    showToast('Bitte ein Gericht oder eine Zutat in die Suche eingeben (oder unten auf einen Vorrats-Chip tippen)');
+    if (inp) inp.focus();
+    return;
+  }
   if (inp && overrideQuery) inp.value = query;
   state.pantryOnlineLastQuery = query;
   state.pantryOnlineLoading = true;
@@ -11046,9 +11511,6 @@ function scrollToOrOpenPantryMatchingDishes() {
     const box = document.getElementById('pantryCookableRecipesBox');
     if (box && box.scrollIntoView) {
       box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-    if (!Array.isArray(state.pantryOnlineResults) || state.pantryOnlineResults.length === 0) {
-      executePantryOnlineRecipeSearch();
     }
   }, 40);
 }
@@ -12999,22 +13461,8 @@ async function fetchKaufdaViewerJson(targetUrl) {
         }).then((r) => (r.ok ? r.json() : null))
     },
     {
-      id: 'corsproxy_bonial',
-      run: () =>
-        fetch(`https://corsproxy.io/?url=${encodeURIComponent(targetUrl)}`, {
-          headers: { 'Bonial-Api-Consumer': 'web-content-viewer-fe', Accept: 'application/json' }
-        }).then((r) => (r.ok ? r.json() : null))
-    },
-    {
       id: 'direct_plain',
       run: () => fetch(targetUrl, { headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null))
-    },
-    {
-      id: 'thingproxy_bonial',
-      run: () =>
-        fetch(`https://thingproxy.freeboard.io/fetch/${targetUrl}`, {
-          headers: { 'Bonial-Api-Consumer': 'web-content-viewer-fe', Accept: 'application/json' }
-        }).then((r) => (r.ok ? r.json() : null))
     },
     {
       id: 'codetabs',
@@ -14994,7 +15442,7 @@ function openBrochureImageLightbox(retailerId, event) {
   return openInteractiveBrochureReader(retailerId, 1, event);
 }
 
-function openCustomImageLightbox(imgUrl, title, linkUrl) {
+function openCustomImageLightbox(imgUrl, title, linkUrl, recipeId = '') {
   const modal = document.getElementById('imageLightboxModal');
   const bodyEl = document.getElementById('imageLightboxBody');
   const headerTitle = document.getElementById('lightboxHeaderTitle');
@@ -15022,6 +15470,7 @@ function openCustomImageLightbox(imgUrl, title, linkUrl) {
           alt="${escapeHtml(title || 'Großansicht')}"
           referrerpolicy="no-referrer"
           decoding="async"
+          ${recipeId ? `onload="checkAndHealRecipeDishImage(this, '${escapeHtml(recipeId)}')"` : ''}
           onerror="handleRecipeImgError(this, '${escapeHtml(title || '')}', '')"
         />
       </div>
@@ -15967,7 +16416,7 @@ function renderOffersTab() {
       }
     }
   });
-  const defaultOffersOnlineQ = state.offersOnlineLastQuery || offerSearchChipTerms.slice(0, 2).join(' ') || q || 'Hackfleisch Pasta';
+  const defaultOffersOnlineQ = state.offersOnlineLastQuery || '';
   const fallbackOfferDishImg = 'https://images.unsplash.com/photo-1495521821757-a1efb6729352?auto=format&fit=crop&w=400&q=80';
 
   sectionsHtml += `
@@ -17409,6 +17858,11 @@ function openEditRecipeForm(recipeId) {
         <label class="input-label">📷 Rezept-Foto ändern (wird für alle synchronisiert)</label>
         <input id="editRecPhotoFile" type="file" accept="image/*" class="text-input" style="padding:7px;" onchange="handleEditRecipePhotoSelect(event)" />
         ${
+          r.sourceUrl && /^https?:\/\//i.test(r.sourceUrl)
+            ? `<button type="button" id="reloadOriginalDishImgBtn" class="pill-btn" style="margin-top:6px; font-size:11px; padding:5px 10px; width:100%; justify-content:center;" onclick="reloadRecipeImageFromSourceUrl('${escapeHtml(r.id)}')">🖼️ Original-Gerichtsbild aus Web-Link neu laden</button>`
+            : ''
+        }
+        ${
           r.imageUrl
             ? `<img id="editRecPhotoPreview" src="${escapeHtml(r.imageUrl)}" alt="Foto" style="width:100%; max-height:140px; object-fit:cover; border-radius:10px; margin-top:6px;" />`
             : `<img id="editRecPhotoPreview" src="" alt="Foto" style="display:none; width:100%; max-height:140px; object-fit:cover; border-radius:10px; margin-top:6px;" />`
@@ -17527,7 +17981,8 @@ const EXTRA_RETAILERS_CATALOG = [
     label: 'V-Markt',
     slug: 'v-markt',
     kaufdaSlug: 'V-Markt',
-    cityUrl: 'https://www.kaufda.de/Augsburg/V-Markt',
+    contentId: '651abffb-e884-4fc5-9239-8c2fe1ec096b',
+    cityUrl: 'https://www.kaufda.de/Augsburg/V-Markt/p-r305',
     meinprospektUrl: 'https://www.meinprospekt.de/v-markt',
     officialBrochureUrl: 'https://www.v-markt.de/angebote',
     brochureTitle: 'V-Markt Wochenprospekt',
@@ -19137,6 +19592,123 @@ function getFallbackDishImageForTitle(title = '', category = '', ingredients = [
   return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=1000&q=85';
 }
 
+const _healingRecipeImageIds = new Set();
+
+async function fetchBestDishImageFromSourceUrl(sourceUrl) {
+  if (!sourceUrl || !/^https?:\/\//i.test(sourceUrl)) return '';
+  try {
+    const rawHtml = await fetchUrlContentWithCorsFallback(sourceUrl);
+    if (rawHtml) {
+      const fromHtml = extractBestImageFromHtml(rawHtml, sourceUrl);
+      if (fromHtml && isLikelyDishImageUrl(fromHtml)) return fromHtml;
+    }
+  } catch (_) {}
+
+  try {
+    const jinaRes = await fetch(`https://r.jina.ai/${sourceUrl}`, {
+      headers: { Accept: 'application/json', 'X-With-Images-Summary': 'true' }
+    });
+    if (jinaRes.ok) {
+      const jJson = await jinaRes.json();
+      const jData = jJson?.data || {};
+      const jTxt = (jData.title ? `Title: ${jData.title}\n` : '') + (jData.content || '');
+      const fromJina = extractBestImageFromMarkdownOrJina(jData, jTxt, sourceUrl);
+      if (fromJina && isLikelyDishImageUrl(fromJina)) return fromJina;
+    }
+  } catch (_) {}
+
+  return '';
+}
+
+async function healRecipeAvatarOrTinyImage(recipeId, currentDomImgEl = null) {
+  if (!recipeId || _healingRecipeImageIds.has(recipeId)) return;
+  const r = findRecipeById(recipeId);
+  if (!r) return;
+  _healingRecipeImageIds.add(recipeId);
+
+  try {
+    // Sofort ein themenpassendes hochauflösendes Gerichtsbild setzen, damit kein winziger Avatar sichtbar bleibt
+    const immediateDishFallback = getFallbackDishImageForTitle(r.title, r.category, r.ingredients);
+    if (currentDomImgEl && currentDomImgEl.src !== immediateDishFallback) {
+      currentDomImgEl.src = immediateDishFallback;
+    }
+
+    let realDishUrl = '';
+    if (r.sourceUrl && /^https?:\/\//i.test(r.sourceUrl)) {
+      realDishUrl = await fetchBestDishImageFromSourceUrl(r.sourceUrl);
+    }
+
+    const finalImg = realDishUrl && isLikelyDishImageUrl(realDishUrl) ? realDishUrl : immediateDishFallback;
+    if (finalImg && finalImg !== r.imageUrl) {
+      r.imageUrl = finalImg;
+      r.updatedAt = Date.now();
+      await dbPut('recipes', r);
+      if (currentDomImgEl) currentDomImgEl.src = finalImg;
+      const lbImg = document.getElementById('lightboxMainImage');
+      if (lbImg && document.getElementById('imageLightboxModal')?.classList.contains('open')) {
+        lbImg.src = upgradeImageUrlToHighRes(finalImg);
+      }
+      if (state.activeRecipeId === r.id && document.getElementById('detailModal')?.classList.contains('open')) {
+        await renderRecipeDetailModal(r, true);
+      }
+      renderRecipes();
+      if (!realDishUrl) {
+        resolveExternalDishImageAsync(r).catch(() => {});
+      } else {
+        broadcastSyncUpdate();
+      }
+    }
+  } catch (_) {}
+}
+
+function checkAndHealRecipeDishImage(imgEl, recipeId) {
+  if (!imgEl || !recipeId) return;
+  const src = imgEl.currentSrc || imgEl.getAttribute('src') || '';
+  if (!src || src.startsWith('data:image/')) return;
+  const nw = Number(imgEl.naturalWidth) || 0;
+  const nh = Number(imgEl.naturalHeight) || 0;
+  const isTinyAvatar = nw > 0 && nh > 0 && nw <= 215 && nh <= 215;
+  if (isTinyAvatar || isAuthorOrSmallNonDishImageUrl(src)) {
+    healRecipeAvatarOrTinyImage(recipeId, imgEl);
+  }
+}
+
+async function autoHealSavedAvatarRecipeImages() {
+  const list = Array.isArray(state.recipes) ? state.recipes : [];
+  for (const r of list) {
+    if (!r || !r.id || !r.imageUrl || String(r.imageUrl).startsWith('data:image/')) continue;
+    if (isAuthorOrSmallNonDishImageUrl(r.imageUrl)) {
+      await healRecipeAvatarOrTinyImage(r.id, null);
+    }
+  }
+}
+
+async function reloadRecipeImageFromSourceUrl(recipeId) {
+  const r = findRecipeById(recipeId);
+  if (!r || !r.sourceUrl) return;
+  const btn = document.getElementById('reloadOriginalDishImgBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Lade Original-Gerichtsbild von Webseite...';
+  }
+  const dishUrl = await fetchBestDishImageFromSourceUrl(r.sourceUrl);
+  if (dishUrl) {
+    state.pendingEditPhotoDataUrl = dishUrl;
+    const prev = document.getElementById('editRecPhotoPreview');
+    if (prev) {
+      prev.src = dishUrl;
+      prev.style.display = 'block';
+    }
+    showToast('✅ Original-Gerichtsbild geladen – jetzt unten auf Speichern tippen!');
+  } else {
+    showToast('⚠️ Kein neues Bild auf der Quellseite erreichbar');
+  }
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = '🖼️ Original-Gerichtsbild aus Web-Link neu laden';
+  }
+}
+
 function handleRecipeImgError(imgEl, title = '', category = '') {
   if (!imgEl) return;
   const curSrc = imgEl.getAttribute('src') || '';
@@ -19423,9 +19995,103 @@ async function copySupabaseEdgePushCodeAndOpen() {
 //      eingetragen und erscheint sofort automatisch in der App!
 // ============================================================================
 
-const APP_CURRENT_VERSION = 'v61';
+const APP_CURRENT_VERSION = 'v63';
 
 const APP_UPDATES_CHANGELOG = [
+  {
+    version: 'v63',
+    date: '28.12.2026',
+    title: 'Komplett-Paket: MHD-Warnung, Resteverwertung, Budget-Preisvergleich, Kassenbon-KI, Allergie-Filter, Multi-Timer, Vorrats-Ersatz & Jahresrückblick',
+    items: [
+      {
+        cat: 'feature',
+        text: 'Mindesthaltbarkeitsdatum (MHD) & Ablauf-Warnung: Optionales MHD beim Anlegen oder Bearbeiten („✎ 100%“) jedes Vorrats mit Farbring (Grün, Gelb ≤ 5 Tage, Rot abgelaufen), Filter „⏳ Bald ablaufend“ und 1-Tipp-Button „🍳 Rezept“.',
+        actionLabel: '🥫 Vorratskammer öffnen',
+        actionTab: 'pantry'
+      },
+      {
+        cat: 'feature',
+        text: 'Resteverwertungs-Abend („♻️ Resteverwertung“): Rangiert automatisch passende Gerichte, die bald ablaufende oder bereits angebrochene Vorräte zuerst aufbrauchen – inkl. 1-Tipp „Für heute einplanen“.',
+        actionLabel: '♻️ Resteverwertung starten',
+        actionTab: 'pantry'
+      },
+      {
+        cat: 'feature',
+        text: 'Einkaufs-Preisvergleich & Wochenbudget-Tracker: Zeigt direkt oben im Einkauf die geschätzte Summe deiner offenen Artikel im Supermarkt-Vergleich (günstigster Markt markiert) sowie einen optionalen Wochenbudget-Fortschrittsbalken.',
+        actionLabel: '🛒 Einkauf & Budget',
+        actionTab: 'shopping'
+      },
+      {
+        cat: 'feature',
+        text: 'Kassenbon-Foto → Vorratskammer: Kassenzettel abfotografieren oder auswählen – KI (bzw. Offline-OCR) erkennt gekaufte Lebensmittel inkl. Mengen & Preisen zur schnellen Prüfung und Übernahme in den Vorrat.',
+        actionLabel: '🧾 Kassenbon scannen',
+        actionTab: 'pantry'
+      },
+      {
+        cat: 'feature',
+        text: 'Kochhistorie & „🕰️ Lange nicht gekocht“-Filter: Merkt sich jedes Kochdatum automatisch und hebt Gerichte hervor, die ihr länger als 4 Wochen nicht mehr hattet.',
+        actionLabel: '🍲 Zu Rezepten',
+        actionTab: 'recipes'
+      },
+      {
+        cat: 'feature',
+        text: 'Allergie- & Ernährungs-Filter im Haushalt: Einstellungen für laktosefrei, glutenfrei, vegetarisch, vegan, ohne Schweinefleisch & nussfrei mit automatischen Warn-Badges auf Rezepten und eigenem Filter „🛡️ Verträglich“.',
+        actionLabel: '⚙️ Im Konto einstellen',
+        actionTab: 'household'
+      },
+      {
+        cat: 'feature',
+        text: 'Multi-Gericht-Timer & Koch-Zeitleiste: Plane 2 Gerichte gleichzeitig auf eine Ziel-Uhrzeit (z. B. 18:30) mit rückwärts berechneter Start-Zeitleiste und 1-Tipp-Timern.',
+        actionLabel: '📅 Im Wochenplan öffnen',
+        actionTab: 'planner'
+      },
+      {
+        cat: 'feature',
+        text: 'Automatische „Aus dem Vorrat ersetzen“-Tipps im Rezept: Fehlt eine Zutat (z. B. Schmand), aber ein passender Ersatz (z. B. Joghurt oder Frischkäse) ist im Vorrat, schlägt das Rezept den Tausch direkt vor.'
+      },
+      {
+        cat: 'feature',
+        text: 'Erweitertes Backup, druckbares Familien-Kochbuch (HTML/PDF) & Familien-Jahresrückblick mit euren Koch-Highlights und geschätzter Ersparnis.',
+        actionLabel: '🎉 Jahresrückblick ansehen',
+        actionTab: 'household'
+      }
+    ]
+  },
+  {
+    version: 'v62',
+    date: '28.12.2026',
+    title: 'Manuelle Vorratsmenge mit 100 %-Basis (z. B. 15 L = 100 %), Leere Vorrats-Suche, Echte Gerichtsbilder statt Autoren-Fotos & Universeller Website-Import',
+    items: [
+      {
+        cat: 'feature',
+        text: 'Manuelle Vorratsmenge & eigene 100 %-Basis (z. B. 15 L = 100 %): Über „✎ 100%“ (oder Antippen der Restmenge) auf jeder Vorratskarte lässt sich jede beliebige Menge und Einheit (L, ml, kg, g, Stk.) frei eingeben und direkt als neue 100 %-Gesamtmenge oder als reine Restmenge speichern.',
+        actionLabel: '🥫 In Vorratskammer testen',
+        actionTab: 'pantry'
+      },
+      {
+        cat: 'fix',
+        text: 'Keine automatisch vorbefüllten Vorräte in der Online-Suche: Unter „Passende Gerichte zu deinem Vorrat“ (sowie bei Angeboten) bleibt das Suchfeld jetzt standardmäßig komplett leer – Vorrats-Chips darunter können bei Bedarf gezielt angetippt werden und Süßigkeiten/Softdrinks werden nicht mehr fälschlich als Kochzutat gematcht.',
+        actionLabel: '🍲 Zu passenden Gerichten',
+        actionTab: 'pantry'
+      },
+      {
+        cat: 'fix',
+        text: 'Immer das echte Gericht als Titelbild (niemals Autoren-Porträts): Der Bild-Scanner ignoriert kleine Autoren-/Redaktions-Avatare (wie 60×60-Autorenbilder über Magazin-Artikeln) strikt und wählt immer das hochauflösende Gerichtsfoto. Bereits importierte Rezepte mit Mini-Avatar reparieren ihr Titelbild automatisch aus der Originalquelle!',
+        actionLabel: '🍲 Rezepte ansehen',
+        actionTab: 'recipes'
+      },
+      {
+        cat: 'feature',
+        text: 'Universeller Rezept-Import für jede Website & Online-Magazine: Liest Rezepte jetzt zuverlässig von klassischen Rezeptportalen, Next.js-Seiten, Foodblogs UND redaktionellen Magazin-Artikeln (z. B. freundin.de, brigitte.de, bunte.de, eatsmarter.de, lecker.de) inkl. Zutaten-Gruppen („Für die Pasta“, „Für die Soße“), Unicode-Brüchen („2½ EL“) und sauberem Abtrennen von „Mehr zum Thema“-Fußteilen.',
+        actionLabel: '🌐 Link importieren',
+        actionTab: 'import'
+      },
+      {
+        cat: 'fix',
+        text: 'Weitere Qualitäts- & Prospekt-Verbesserungen: V-Markt-Wochenprospekt über KaufDA Augsburg/Geschäfte-Auflösung repariert sowie abgeschnittene Texte im Header („FAMILIE“) und bei der Packungsauswahl („Auto-Größe“) auf schmalen Displays behoben.'
+      }
+    ]
+  },
   {
     version: 'v61',
     date: '20.12.2026',
@@ -19823,7 +20489,7 @@ function updateHeaderVersionBadge() {
 
   if (pill) pill.classList.toggle('has-unread', hasUnread);
   if (dot) dot.style.display = hasUnread ? 'inline-block' : 'none';
-  if (txt) txt.textContent = hasUnread ? `🆕 ${APP_CURRENT_VERSION} · Neu` : `📋 ${APP_CURRENT_VERSION}`;
+  if (txt) txt.textContent = hasUnread ? `🆕 ${APP_CURRENT_VERSION}` : `📋 ${APP_CURRENT_VERSION}`;
   if (curBadge) curBadge.textContent = `Aktuell: ${APP_CURRENT_VERSION} (${APP_UPDATES_CHANGELOG.length} Updates)`;
 }
 
@@ -20336,8 +21002,15 @@ const STANDARD_PANTRY_PACKAGES = [
   { keys: ['olivenöl', 'rapsöl', 'sonnenblumenöl', 'speiseöl', 'bratöl'], amount: 500, unit: 'ml', label: '500 ml Flasche', category: 'Öle, Dosen & Gewürze', icon: '🫒', pieceWeightG: 0 },
   { keys: ['balsamico', 'essig', 'apfelessig', 'weißweinessig', 'sojasauce', 'sojasoße'], amount: 250, unit: 'ml', label: '250 ml Flasche', category: 'Öle, Dosen & Gewürze', icon: '🍶', pieceWeightG: 0 },
   { keys: ['gemüsebrühe', 'hühnerbrühe', 'rinderbrühe'], amount: 150, unit: 'g', label: '150 g Glas', category: 'Öle, Dosen & Gewürze', icon: '🧂', pieceWeightG: 0 },
-  { keys: ['toastbrot', 'toast', 'vollkornbrot', 'brot'], amount: 500, unit: 'g', label: '500 g Packung', category: 'Vorrat & Trocken', icon: '🍞', pieceWeightG: 40 }
+  { keys: ['toastbrot', 'toast', 'vollkornbrot', 'brot'], amount: 500, unit: 'g', label: '500 g Packung', category: 'Vorrat & Trocken', icon: '🍞', pieceWeightG: 40 },
+  { keys: ['coca-cola', 'cola', 'fanta', 'sprite', 'mezzo mix', 'pepsi', 'limonade', 'limo', 'eistee', 'mineralwasser', 'sprudel', 'wasser', 'apfelschorle', 'schorle', 'orangensaft', 'apfelsaft', 'saft'], amount: 1500, unit: 'ml', label: '1,5 L Flasche', category: 'Vorrat & Trocken', icon: '🥤', pieceWeightG: 0 }
 ];
+
+function isNonCookingSnackOrDrinkPantryItem(rawName) {
+  const s = String(rawName || '').toLowerCase();
+  if (!s) return false;
+  return /\b(maltesers|coca[-\s]?cola|fanta|sprite|mezzo\s*mix|pepsi|red\s*bull|monster\s*energy|energy[-\s]?drink|gummibärchen|haribo|kaugummi|snickers|mars|twix|bounty|kitkat|pringles|kartoffelchips|chips|flips)\b/i.test(s);
+}
 
 function normalizePantryFoodMatchKey(rawName) {
   return String(rawName || '')
@@ -20729,11 +21402,14 @@ async function addManualPantryItem() {
     (p) => normalizePantryFoodMatchKey(p.name) === matchKey && p.unit === unit
   );
 
+  const expiryEl = document.getElementById('pantryAddExpiry');
+  const expiryDateVal = String(expiryEl?.value || '').trim();
   if (existing) {
     existing.remainingAmount = Math.round(((Number(existing.remainingAmount) || 0) + totalAmount) * 100) / 100;
     existing.totalAmount = Math.max(Number(existing.totalAmount) || 0, existing.remainingAmount);
     existing.packageLabel = packageLabel;
     existing.basePackageAmount = totalAmount;
+    if (expiryDateVal) existing.expiryDate = expiryDateVal;
     existing.updatedAt = Date.now();
   } else {
     state.pantryItems.unshift({
@@ -20746,6 +21422,7 @@ async function addManualPantryItem() {
       totalAmount,
       remainingAmount: totalAmount,
       unit,
+      expiryDate: expiryDateVal || '',
       pieceWeightG: inferred.pieceWeightG || 0,
       imageUrl: '',
       retailer: inferred.retailer || '',
@@ -20754,6 +21431,7 @@ async function addManualPantryItem() {
   }
 
   if (nameEl) nameEl.value = '';
+  if (expiryEl) expiryEl.value = '';
   const hint = document.getElementById('pantryAutoPkgHint');
   if (hint) hint.textContent = '';
 
@@ -20813,36 +21491,114 @@ async function adjustPantryItemAmount(pantryId, deltaDirection) {
   renderPantryTab();
 }
 
-async function editPantryItemRemainingPrompt(pantryId) {
-  const item = (state.pantryItems || []).find((p) => p.id === pantryId);
-  if (!item) return;
-  const curStr = `${item.remainingAmount} ${item.unit}`;
-  const raw = prompt(
-    `Aktuelle Restmenge für „${item.name}“ (${item.packageLabel}) eingeben (z.B. 650 g, 0,8 kg, 500 ml oder 6 Stk.):`,
-    curStr
-  );
-  if (raw === null) return;
-  const trimmed = raw.trim();
-  if (!trimmed) return;
+function togglePantryManualEditBox(pantryId) {
+  state.editingPantryQuantityId = state.editingPantryQuantityId === pantryId ? null : pantryId;
+  renderPantryTab();
+  if (state.editingPantryQuantityId === pantryId) {
+    setTimeout(() => {
+      const inp = document.getElementById(`pantryManualAmt-${pantryId}`);
+      if (inp) {
+        inp.focus();
+        try { inp.select(); } catch (_) {}
+      }
+    }, 30);
+  }
+}
 
-  const m = trimmed.match(/^(\d+(?:[.,]\d+)?)\s*(kg|g|l|ml|stk\.?|stück)?$/i);
-  if (!m) {
-    showToast('Bitte eine Zahl eingeben, z.B. 750 g oder 0,5 kg');
+async function savePantryManualQuantity(pantryId, setAsHundredPercent = true) {
+  const item = (state.pantryItems || []).find((p) => p && p.id === pantryId);
+  if (!item) return;
+
+  const amtEl = document.getElementById(`pantryManualAmt-${pantryId}`);
+  const unitEl = document.getElementById(`pantryManualUnit-${pantryId}`);
+  let rawText = String(amtEl ? amtEl.value : '').trim();
+  let chosenUnit = String(unitEl ? unitEl.value : item.unit || 'g').trim().toLowerCase();
+
+  // Erlaubt auch direkte Eingaben wie "15L", "15 L", "2,5 kg" direkt im Zahlen-/Textfeld!
+  const inlineMatch = rawText.match(/^(\d+(?:[.,]\d+)?)\s*(kg|g|l|liter|ml|stk\.?|stück)?$/i);
+  if (!inlineMatch) {
+    showToast('Bitte eine gültige Menge eingeben (z.B. 15 L, 2,5 kg, 500 g oder 6 Stk.)');
+    amtEl?.focus();
     return;
   }
-  let val = parseFloat(m[1].replace(',', '.'));
-  const uRaw = (m[2] || item.unit || '').toLowerCase();
-  if (uRaw === 'kg' && item.unit === 'g') val *= 1000;
-  else if (uRaw === 'l' && item.unit === 'ml') val *= 1000;
 
-  item.remainingAmount = Math.max(0, Math.round(val * 100) / 100);
-  if (item.remainingAmount > (Number(item.totalAmount) || 0)) {
-    item.totalAmount = item.remainingAmount;
+  let val = parseFloat(inlineMatch[1].replace(',', '.'));
+  if (!(val >= 0) || isNaN(val)) {
+    showToast('Bitte eine gültige Zahl eingeben');
+    return;
   }
+  if (inlineMatch[2]) {
+    chosenUnit = inlineMatch[2].toLowerCase();
+  }
+
+  let canonUnit = item.unit || 'g';
+  let canonAmount = val;
+  let prettyUnitLabel = '';
+
+  if (chosenUnit === 'l' || chosenUnit === 'liter') {
+    canonUnit = 'ml';
+    canonAmount = Math.round(val * 1000 * 100) / 100;
+    prettyUnitLabel = `${String(val).replace('.', ',')} L`;
+  } else if (chosenUnit === 'ml') {
+    canonUnit = 'ml';
+    canonAmount = Math.round(val * 100) / 100;
+    prettyUnitLabel = canonAmount >= 1000
+      ? `${String(Math.round((canonAmount / 1000) * 100) / 100).replace('.', ',')} L`
+      : `${Math.round(canonAmount)} ml`;
+  } else if (chosenUnit === 'kg') {
+    canonUnit = 'g';
+    canonAmount = Math.round(val * 1000 * 100) / 100;
+    prettyUnitLabel = `${String(val).replace('.', ',')} kg`;
+  } else if (chosenUnit === 'g') {
+    canonUnit = 'g';
+    canonAmount = Math.round(val * 100) / 100;
+    prettyUnitLabel = canonAmount >= 1000
+      ? `${String(Math.round((canonAmount / 1000) * 100) / 100).replace('.', ',')} kg`
+      : `${Math.round(canonAmount)} g`;
+  } else {
+    canonUnit = 'Stk.';
+    canonAmount = Math.round(val * 10) / 10;
+    prettyUnitLabel = `${String(canonAmount).replace('.', ',')} Stk.`;
+  }
+
+  const unitChanged = item.unit !== canonUnit;
+  item.unit = canonUnit;
+  if (canonUnit === 'ml') {
+    item.pieceWeightG = 0;
+  }
+
+  if (setAsHundredPercent || unitChanged) {
+    const safeTotal = canonAmount > 0 ? canonAmount : 1;
+    item.remainingAmount = canonAmount;
+    item.totalAmount = safeTotal;
+    item.basePackageAmount = safeTotal;
+    item.packageLabel = canonAmount > 0 ? `${prettyUnitLabel} Vorrat` : item.packageLabel;
+  } else {
+    item.remainingAmount = canonAmount;
+    if (canonAmount > (Number(item.totalAmount) || 0)) {
+      item.totalAmount = canonAmount;
+    }
+  }
+
   item.updatedAt = Date.now();
+  const expInp = document.getElementById(`pantryManualExpiry-${pantryId}`);
+  if (expInp) item.expiryDate = String(expInp.value || '').trim();
+  state.editingPantryQuantityId = null;
   await savePantryState();
   renderPantryTab();
-  showToast(`✓ Restmenge für „${item.name}“ auf ${formatPantryQuantityDisplay(item.remainingAmount, item.unit, item.pieceWeightG)} aktualisiert`);
+
+  const remDisp = formatPantryQuantityDisplay(item.remainingAmount, item.unit, item.pieceWeightG);
+  const totDisp = formatPantryQuantityDisplay(item.totalAmount, item.unit, 0);
+  const pctNow = item.totalAmount > 0 ? Math.min(100, Math.round((item.remainingAmount / item.totalAmount) * 100)) : 0;
+  showToast(
+    setAsHundredPercent || unitChanged
+      ? `✅ „${item.name}“ auf ${remDisp} = 100 % gesetzt!`
+      : `✓ Restmenge für „${item.name}“: ${remDisp} von ${totDisp} (${pctNow} %)`
+  );
+}
+
+async function editPantryItemRemainingPrompt(pantryId) {
+  togglePantryManualEditBox(pantryId);
 }
 
 async function refillPantryItemOnePackage(pantryId) {
@@ -21233,16 +21989,17 @@ function renderPantryTab() {
 
   // Passende Gerichte (lokale Sammlung + direkte Online-Suche) direkt in der Vorratskammer anzeigen!
   const stockedItemsList = allItems.filter((p) => (Number(p?.remainingAmount) || 0) > 0);
+  const cookingStockedItemsList = stockedItemsList.filter((p) => !isNonCookingSnackOrDrinkPantryItem(p?.name || ''));
   const scoredPantryRecipes = [];
-  if (stockedItemsList.length > 0) {
+  if (cookingStockedItemsList.length > 0) {
     (state.recipes || []).forEach((r) => {
       const matchedFoods = [];
       for (const ing of r.ingredients || []) {
         const ik = normalizePantryFoodMatchKey(ing?.name || '');
         if (!ik) continue;
-        const hitPantry = stockedItemsList.find((p) => {
+        const hitPantry = cookingStockedItemsList.find((p) => {
           const pk = normalizePantryFoodMatchKey(p.name);
-          if (!pk) return false;
+          if (!pk || pk.length < 3) return false;
           return (
             pk === ik ||
             (typeof doesGermanFoodTermMatchHeadNoun === 'function' &&
@@ -21260,6 +22017,11 @@ function renderPantryTab() {
     scoredPantryRecipes.sort((a, b) => b.matchedFoods.length - a.matchedFoods.length);
   }
   const matchingRecipesCount = scoredPantryRecipes.length;
+
+  const expiringBanner = document.getElementById('pantryExpiringBanner');
+  if (expiringBanner && typeof renderPantryExpiringBanner === 'function') {
+    expiringBanner.innerHTML = renderPantryExpiringBanner(allItems);
+  }
 
   if (statsBar) {
     const isStockedActive = state.pantryCategoryFilter === 'stocked';
@@ -21333,14 +22095,16 @@ function renderPantryTab() {
 
   if (cookableBox) {
     if (stockedItemsList.length > 0) {
-      const topStockNames = stockedItemsList.slice(0, 6).map((p) => p.name);
-      const defaultOnlineQ = state.pantryOnlineLastQuery || topStockNames.slice(0, 2).join(' ');
+      const chipSourceItems = cookingStockedItemsList.length > 0 ? cookingStockedItemsList : [];
+      const topStockNames = chipSourceItems.slice(0, 6).map((p) => p.name);
+      // WICHTIG (v62): KEINE Vorräte automatisch ins Suchfeld eintragen – das Feld bleibt leer, bis der Nutzer selbst sucht oder einen Chip antippt!
+      const defaultOnlineQ = state.pantryOnlineLastQuery || '';
       const fallbackDishImg = 'https://images.unsplash.com/photo-1495521821757-a1efb6729352?auto=format&fit=crop&w=400&q=80';
       cookableBox.innerHTML = `
         <div class="section-card" style="padding:10px 11px; margin-bottom:8px; border-color:rgba(224,90,30,0.4);">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
             <div style="font-size:12.5px; font-weight:800;">🍲 Passende Gerichte zu deinem Vorrat (${scoredPantryRecipes.length})</div>
-            <button type="button" class="pill-btn" style="font-size:10.5px; padding:3px 8px;" onclick="executePantryOnlineRecipeSearch()">
+            <button type="button" class="pill-btn" style="font-size:10.5px; padding:3px 8px;" onclick="document.getElementById('pantryOnlineQueryInput')?.focus()">
               🔎 Online-Rezepte finden
             </button>
           </div>
@@ -21356,7 +22120,7 @@ function renderPantryTab() {
                        return `
                          <div style="flex:0 0 185px; width:185px; background:var(--bg-elevated); border:1px solid var(--border); border-radius:11px; padding:7px; cursor:pointer; display:flex; flex-direction:column; gap:5px;" onclick="openRecipeDetail('${escapeHtml(r.id)}')">
                            <div style="display:flex; gap:7px; align-items:center;">
-                             <img src="${escapeHtml(img)}" alt="${escapeHtml(r.title)}" referrerpolicy="no-referrer" style="width:44px; height:44px; border-radius:8px; object-fit:cover; flex-shrink:0;" onerror="this.src='${fallbackDishImg}'" />
+                             <img src="${escapeHtml(img)}" alt="${escapeHtml(r.title)}" referrerpolicy="no-referrer" style="width:44px; height:44px; border-radius:8px; object-fit:cover; flex-shrink:0;" onload="checkAndHealRecipeDishImage(this, '${escapeHtml(r.id)}')" onerror="this.src='${fallbackDishImg}'" />
                              <div style="min-width:0; flex:1;">
                                <div style="font-size:11.5px; font-weight:800; line-height:1.2; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(r.title)}</div>
                                <div style="font-size:10px; color:var(--text-muted);">⏱ ${r.prepTime || 20} Min</div>
@@ -21370,32 +22134,41 @@ function renderPantryTab() {
                      })
                      .join('')}
                  </div>`
-              : `<div style="font-size:11.5px; color:var(--text-muted); margin-bottom:7px;">In deiner Sammlung ist noch kein passendes Gericht – suche direkt unten online nach Rezepten mit deinen Vorräten:</div>`
+              : `<div style="font-size:11.5px; color:var(--text-muted); margin-bottom:7px;">In deiner Sammlung ist noch kein passendes Koch-Gericht – gib unten dein Wunsch-Gericht oder eine Zutat ein:</div>`
           }
           <div style="background:var(--bg-elevated); border:1px solid var(--border); border-radius:10px; padding:7px 8px;">
             <div style="font-size:11px; font-weight:800; color:var(--primary-light); margin-bottom:5px;">🔎 Weitere passende Gerichte online suchen (Chefkoch &amp; Blogs)</div>
-            <div class="btn-row" style="gap:5px; margin-bottom:5px;">
+            <div class="btn-row" style="gap:5px; margin-bottom:${topStockNames.length > 0 ? '5px' : '0'};">
               <input
                 id="pantryOnlineQueryInput"
                 type="text"
                 class="text-input"
                 style="flex:1; min-width:0; padding:6px 9px; font-size:12px;"
-                placeholder="Zutaten aus Vorrat (z.B. Reis Zwiebeln)..."
+                placeholder="Gericht oder Zutat eingeben (z.B. Pasta, Reis)..."
                 value="${escapeHtml(defaultOnlineQ)}"
                 onkeydown="if(event.key==='Enter') executePantryOnlineRecipeSearch()"
               />
+              ${
+                defaultOnlineQ
+                  ? `<button type="button" class="pill-btn" style="padding:0 7px; font-size:11px;" onclick="clearPantryOnlineSearchInput()" title="Suche leeren">✕</button>`
+                  : ''
+              }
               <button type="button" class="btn btn-primary" style="width:auto; padding:0 11px; font-size:11.5px; white-space:nowrap;" onclick="executePantryOnlineRecipeSearch()">
                 🔍 Online
               </button>
             </div>
-            <div class="chip-row" style="margin-bottom:0;">
-              ${topStockNames
-                .map(
-                  (n) =>
-                    `<button type="button" class="chip" style="font-size:10px; padding:2px 7px;" onclick="executePantryOnlineRecipeSearch('${escapeHtml(n)}')">🥫 ${escapeHtml(n)}</button>`
-                )
-                .join('')}
-            </div>
+            ${
+              topStockNames.length > 0
+                ? `<div class="chip-row" style="margin-bottom:0;">
+                     ${topStockNames
+                       .map(
+                         (n) =>
+                           `<button type="button" class="chip" style="font-size:10px; padding:2px 7px;" onclick="executePantryOnlineRecipeSearch('${escapeHtml(n)}')">🥫 ${escapeHtml(n)}</button>`
+                       )
+                       .join('')}
+                   </div>`
+                : ''
+            }
             <div id="pantryOnlineResultsList">
               ${renderContextualOnlineResultsHtml('pantry', state.pantryOnlineResults || [], Boolean(state.pantryOnlineLoading), state.pantryOnlineLastQuery || '')}
             </div>
@@ -21419,6 +22192,10 @@ function renderPantryTab() {
     }
     if (catFilter === 'stocked') {
       return (Number(it.remainingAmount) || 0) > 0;
+    }
+  if (catFilter === 'expiring') {
+      const mhdInfo = typeof getPantryExpiryInfo === 'function' ? getPantryExpiryInfo(it.expiryDate) : null;
+      return Boolean(mhdInfo && (mhdInfo.status === 'soon' || mhdInfo.status === 'expired') && (Number(it.remainingAmount) || 0) > 0);
     }
     if (catFilter === 'low') {
       const tot = Number(it.totalAmount) || 1;
@@ -21513,6 +22290,23 @@ function renderPantryTab() {
             ? `<option value="ml">ml</option><option value="l">L</option><option value="pack">Packung</option>`
             : `<option value="Stk.">Stk.</option><option value="pack">Packung</option><option value="g">g</option>`;
 
+      const isEditingManual = state.editingPantryQuantityId === it.id;
+      let editPrefillVal = rem;
+      let editPrefillUnit = it.unit || 'g';
+      if (it.unit === 'ml' && rem >= 1000) {
+        editPrefillVal = Math.round((rem / 1000) * 100) / 100;
+        editPrefillUnit = 'l';
+      } else if (it.unit === 'g' && rem >= 1000) {
+        editPrefillVal = Math.round((rem / 1000) * 100) / 100;
+        editPrefillUnit = 'kg';
+      } else if (it.unit === 'ml' && rem === 0 && tot >= 1000) {
+        editPrefillVal = Math.round((tot / 1000) * 100) / 100;
+        editPrefillUnit = 'l';
+      } else if (it.unit === 'g' && rem === 0 && tot >= 1000) {
+        editPrefillVal = Math.round((tot / 1000) * 100) / 100;
+        editPrefillUnit = 'kg';
+      }
+
       return `
         <div class="pantry-item-card ${cardStateClass}">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
@@ -21525,21 +22319,64 @@ function renderPantryTab() {
               <div style="min-width:0; flex:1;">
                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                   <span style="font-size:13.5px; font-weight:800; line-height:1.2;">${escapeHtml(it.name)}</span>
-                  <span class="pantry-pkg-badge">📦 ${escapeHtml(it.packageLabel || totDisplay)}</span>
+                  <span class="pantry-pkg-badge" style="cursor:pointer;" onclick="togglePantryManualEditBox('${escapeHtml(it.id)}')" title="Menge oder 100 %-Basis manuell festlegen">📦 ${escapeHtml(it.packageLabel || totDisplay)} ✎</span>
+                  ${typeof renderPantryMhdBadgeHtml === 'function' ? renderPantryMhdBadgeHtml(it.expiryDate) : ''}
                   ${retailerLogoHtml}
                 </div>
-                <div style="font-size:11.5px; margin-top:2px; font-weight:700; color:${isEmpty ? 'var(--danger)' : isLow ? 'var(--warning)' : 'var(--accent)'};">
-                  ${isEmpty ? '⚠️ Aufgebraucht (0 Rest)' : `Rest: ${escapeHtml(remDisplay)} von ${escapeHtml(totDisplay)} (${pct} %)`}
+                <div style="font-size:11.5px; margin-top:2px; font-weight:700; cursor:pointer; color:${isEmpty ? 'var(--danger)' : isLow ? 'var(--warning)' : 'var(--accent)'};" onclick="togglePantryManualEditBox('${escapeHtml(it.id)}')" title="Antippen, um Restmenge oder neue 100 % (z.B. 15 L = 100 %) einzugeben">
+                  ${isEmpty ? '⚠️ Aufgebraucht (0 Rest) · ✎ Menge setzen' : `Rest: ${escapeHtml(remDisplay)} von ${escapeHtml(totDisplay)} (${pct} %)`}
                 </div>
               </div>
             </div>
 
             <div style="display:flex; align-items:center; gap:3px; flex-shrink:0;">
               <button type="button" class="pill-btn" style="padding:3px 8px; font-size:13px; font-weight:900;" onclick="adjustPantryItemAmount('${escapeHtml(it.id)}', -1)" title="−${stepLabel} abziehen">−</button>
-              <button type="button" class="pill-btn" style="padding:3px 7px; font-size:10.5px; font-weight:800;" onclick="editPantryItemRemainingPrompt('${escapeHtml(it.id)}')" title="Restmenge direkt eingeben">✎</button>
+              <button type="button" class="pill-btn ${isEditingManual ? 'active' : ''}" style="padding:3px 8px; font-size:10.5px; font-weight:800; ${isEditingManual ? 'background:var(--primary); color:#fff; border-color:var(--primary);' : ''}" onclick="togglePantryManualEditBox('${escapeHtml(it.id)}')" title="Menge & 100 %-Basis manuell eingeben (z.B. 15 L = 100 %)">✎ 100%</button>
               <button type="button" class="pill-btn" style="padding:3px 8px; font-size:13px; font-weight:900;" onclick="adjustPantryItemAmount('${escapeHtml(it.id)}', 1)" title="+${stepLabel} dazugeben">＋</button>
             </div>
           </div>
+
+          ${
+            isEditingManual
+              ? `<div class="pantry-manual-edit-box">
+                   <div style="font-size:11px; font-weight:800; color:var(--primary-light); margin-bottom:5px; display:flex; align-items:center; justify-content:space-between;">
+                     <span>✍️ Menge &amp; Einheit manuell setzen (z.B. 15 L = 100 %)</span>
+                     <button type="button" class="pill-btn" style="font-size:10px; padding:1px 6px;" onclick="togglePantryManualEditBox('${escapeHtml(it.id)}')">✕</button>
+                   </div>
+                   <div class="btn-row" style="gap:5px; margin-bottom:6px;">
+                     <input
+                       id="pantryManualAmt-${escapeHtml(it.id)}"
+                       type="text"
+                       inputmode="decimal"
+                       class="text-input"
+                       style="flex:1; min-width:0; padding:6px 9px; font-size:13px; font-weight:800;"
+                       placeholder="z.B. 15 oder 2,5"
+                       value="${escapeHtml(String(editPrefillVal).replace('.', ','))}"
+                       onkeydown="if(event.key==='Enter') savePantryManualQuantity('${escapeHtml(it.id)}', true)"
+                     />
+                     <select id="pantryManualUnit-${escapeHtml(it.id)}" class="select-input" style="width:82px; padding:6px 7px; font-size:12.5px; font-weight:800;">
+                       <option value="l" ${editPrefillUnit === 'l' ? 'selected' : ''}>L</option>
+                       <option value="ml" ${editPrefillUnit === 'ml' ? 'selected' : ''}>ml</option>
+                       <option value="kg" ${editPrefillUnit === 'kg' ? 'selected' : ''}>kg</option>
+                       <option value="g" ${editPrefillUnit === 'g' ? 'selected' : ''}>g</option>
+                       <option value="stk." ${editPrefillUnit === 'Stk.' || editPrefillUnit === 'stk.' ? 'selected' : ''}>Stk.</option>
+                     </select>
+                   </div>
+                   <div style="display:flex; align-items:center; gap:6px; margin-bottom:6px;">
+                     <label for="pantryManualExpiry-${escapeHtml(it.id)}" style="font-size:10.5px; font-weight:700; color:var(--text-muted); white-space:nowrap;">📅 MHD:</label>
+                     <input id="pantryManualExpiry-${escapeHtml(it.id)}" type="date" class="text-input" style="flex:1; padding:4px 7px; font-size:11.5px;" value="${escapeHtml(it.expiryDate || '')}" />
+                   </div>
+                   <div class="btn-row" style="gap:5px;">
+                     <button type="button" class="btn btn-accent" style="flex:1.25; padding:7px 9px; font-size:11.5px; font-weight:800;" onclick="savePantryManualQuantity('${escapeHtml(it.id)}', true)">
+                       🎯 Als 100 % setzen
+                     </button>
+                     <button type="button" class="btn btn-secondary" style="flex:1; padding:7px 8px; font-size:11.5px; font-weight:700;" onclick="savePantryManualQuantity('${escapeHtml(it.id)}', false)">
+                       💾 Nur Restmenge
+                     </button>
+                   </div>
+                 </div>`
+              : ''
+          }
 
           <div class="pantry-fill-track">
             <div class="pantry-fill-bar ${fillClass}" style="width:${isEmpty ? 3 : pct}%;"></div>
@@ -21590,6 +22427,7 @@ function renderPantryTab() {
               }
             </span>
             <div style="display:flex; gap:5px; align-items:center; margin-left:auto;">
+              <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px;" onclick="findRecipesForSinglePantryItem('${escapeHtml(it.name)}')" title="Passende Rezepte für diese Zutat finden">🍳 Rezept</button>
               <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px;" onclick="refillPantryItemOnePackage('${escapeHtml(it.id)}')" title="Eine neue Packung nachfüllen">🔄 +1 Pack.</button>
               <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px; ${isLow || isEmpty ? 'background:var(--primary); color:#fff; border:none; font-weight:800;' : ''}" onclick="reorderPantryItemToShoppingList('${escapeHtml(it.id)}')">🛒 Nachkaufen</button>
               <button type="button" class="pill-btn" style="font-size:10px; padding:2px 6px; color:var(--danger);" onclick="deletePantryItem('${escapeHtml(it.id)}')" title="Aus Vorratskammer löschen">✕</button>
@@ -21986,4 +22824,695 @@ function renderOffersStoryRingsBar() {
       `;
     })
     .join('');
+}
+
+
+// ============================================================================
+// v63: ALLE 9 NEUEN FAMILIEN-FEATURES
+//  1) MHD & Ablauf-Warnung in der Vorratskammer
+//  2) Resteverwertungs-Abend / "Kühlschrank leeren"-Planer
+//  3) Einkaufs-Preisvergleich & Wochenbudget-Tracker
+//  4) Kassenbon-Foto -> Vorratskammer (KI + Offline-OCR)
+//  5) Kochhistorie & "Lange nicht gekocht"-Filter
+//  6) Allergie- & Ernährungs-Filter im Haushalt
+//  7) Multi-Gericht-Timer & Koch-Zeitleiste
+//  8) Automatische "Aus dem Vorrat ersetzen"-Tipps im Rezept
+//  9) Druckbares Familien-Kochbuch (HTML/PDF) & Jahresrückblick
+// ============================================================================
+
+// --- 1. MHD & ABLAUF-WARNUNG ---
+function getPantryExpiryInfo(expiryDateStr) {
+  if (!expiryDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(String(expiryDateStr).trim())) return null;
+  const now = new Date();
+  const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const parts = String(expiryDateStr).trim().split('-').map((n) => parseInt(n, 10));
+  const expMid = new Date(parts[0], parts[1] - 1, parts[2]).getTime();
+  const diffDays = Math.round((expMid - todayMid) / 86400000);
+  const prettyDate = `${String(parts[2]).padStart(2, '0')}.${String(parts[1]).padStart(2, '0')}.${parts[0]}`;
+  if (diffDays < 0) {
+    return { status: 'expired', diffDays, label: `Abgelaufen (${prettyDate})`, short: `Abgelaufen vor ${Math.abs(diffDays)} T.`, cls: 'pantry-mhd-expired' };
+  }
+  if (diffDays === 0) {
+    return { status: 'soon', diffDays: 0, label: `Läuft heute ab (${prettyDate})`, short: 'Heute MHD!', cls: 'pantry-mhd-expired' };
+  }
+  if (diffDays <= 5) {
+    return { status: 'soon', diffDays, label: `MHD in ${diffDays} T. (${prettyDate})`, short: `Noch ${diffDays} T.`, cls: 'pantry-mhd-soon' };
+  }
+  return { status: 'ok', diffDays, label: `MHD ${prettyDate}`, short: `MHD ${String(parts[2]).padStart(2, '0')}.${String(parts[1]).padStart(2, '0')}.`, cls: 'pantry-mhd-ok' };
+}
+
+function renderPantryMhdBadgeHtml(expiryDateStr) {
+  const info = getPantryExpiryInfo(expiryDateStr);
+  if (!info) return '';
+  return `<span class="pantry-mhd-badge ${info.cls}" title="${escapeHtml(info.label)}">⏳ ${escapeHtml(info.short)}</span>`;
+}
+
+function renderPantryExpiringBanner(allItems) {
+  const soonItems = (allItems || []).filter((p) => {
+    if (!p || !(Number(p.remainingAmount) > 0)) return false;
+    const info = getPantryExpiryInfo(p.expiryDate);
+    return info && (info.status === 'expired' || info.status === 'soon');
+  });
+  if (soonItems.length === 0) return '';
+  const preview = soonItems.slice(0, 3).map((p) => `${p.name} (${getPantryExpiryInfo(p.expiryDate).short})`).join(', ');
+  return `
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:7px 10px; margin-bottom:7px; border-radius:10px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); font-size:11px;">
+      <span>⏳ <strong>${soonItems.length}× MHD-Hinweis:</strong> ${escapeHtml(preview)}${soonItems.length > 3 ? ' …' : ''}</span>
+      <button type="button" class="pill-btn" style="font-size:10px; padding:3px 8px; background:var(--warning); color:#fff; border:none; font-weight:800;" onclick="setPantryCategoryFilter('expiring', true)">Anzeigen</button>
+    </div>
+  `;
+}
+
+function findRecipesForSinglePantryItem(rawName) {
+  const clean = String(rawName || '').trim();
+  if (!clean) return;
+  state.fridgeQuery = clean;
+  state.filterCategory = 'Alle';
+  const bar = document.getElementById('fridgeBarContainer');
+  const inp = document.getElementById('fridgeQueryInput');
+  if (bar) bar.style.display = 'flex';
+  if (inp) inp.value = clean;
+  switchTab('recipes');
+  renderRecipes();
+  showToast(`🍳 Rezepte mit „${clean}“ gefiltert!`);
+}
+
+// --- 2. RESTEVERWERTUNGS-ABEND / KÜHLSCHRANK LEEREN ---
+function openLeftoverPlannerModal() {
+  const modal = document.getElementById('leftoverPlannerModal');
+  const body = document.getElementById('leftoverPlannerBody');
+  if (!modal || !body) return;
+
+  const stocked = (state.pantryItems || []).filter((p) => (Number(p?.remainingAmount) || 0) > 0 && !isNonCookingSnackOrDrinkPantryItem(p?.name || ''));
+  const urgentItems = stocked.filter((p) => {
+    const info = getPantryExpiryInfo(p.expiryDate);
+    const opened = (Number(p.remainingAmount) || 0) < (Number(p.totalAmount) || 0);
+    return (info && (info.status === 'expired' || info.status === 'soon')) || opened;
+  });
+  const poolItems = urgentItems.length > 0 ? urgentItems : stocked;
+
+  const ranked = (state.recipes || [])
+    .map((r) => {
+      const matched = [];
+      let urgencyScore = 0;
+      for (const ing of r.ingredients || []) {
+        const ik = normalizePantryFoodMatchKey(ing?.name || '');
+        if (!ik) continue;
+        const hit = poolItems.find((p) => {
+          const pk = normalizePantryFoodMatchKey(p.name);
+          if (!pk || pk.length < 3) return false;
+          return pk === ik || (typeof doesGermanFoodTermMatchHeadNoun === 'function' && (doesGermanFoodTermMatchHeadNoun(ik, pk) || doesGermanFoodTermMatchHeadNoun(pk, ik)));
+        });
+        if (hit && !matched.some((m) => m.id === hit.id)) {
+          matched.push(hit);
+          const mInfo = getPantryExpiryInfo(hit.expiryDate);
+          urgencyScore += mInfo && mInfo.status === 'expired' ? 5 : mInfo && mInfo.status === 'soon' ? 3 : 1;
+        }
+      }
+      return { recipe: r, matched, urgencyScore };
+    })
+    .filter((x) => x.matched.length > 0)
+    .sort((a, b) => b.urgencyScore - a.urgencyScore || b.matched.length - a.matched.length);
+
+  body.innerHTML = `
+    <div class="section-card" style="padding:11px 12px;">
+      <div class="section-title" style="margin-bottom:4px;">♻️ Kühlschrank &amp; Vorrat gezielt aufbrauchen</div>
+      <div class="section-desc" style="margin-bottom:0;">
+        ${
+          urgentItems.length > 0
+            ? `Priorisiert werden <strong>${urgentItems.length} bald ablaufende / angebrochene Vorräte</strong>: ${escapeHtml(urgentItems.slice(0, 5).map((i) => i.name).join(', '))}.`
+            : stocked.length > 0
+              ? `Alle ${stocked.length} vorrätigen Kochzutaten werden berücksichtigt (noch kein kurzes MHD hinterlegt).`
+              : `Deine Vorratskammer enthält noch keine Kochzutaten. Füge zuerst Artikel oder ein Kassenbon-Foto hinzu.`
+        }
+      </div>
+    </div>
+    ${
+      ranked.length === 0
+        ? `<div class="section-card" style="text-align:center; padding:22px 14px;">
+             <div style="font-size:28px; margin-bottom:6px;">🥫</div>
+             <div style="font-weight:800; margin-bottom:4px;">Noch keine passenden Reste-Rezepte</div>
+             <div class="section-desc">Trage im Tab „Vorrat“ ein paar Zutaten (z. B. mit MHD) ein oder starte die Online-Suche.</div>
+           </div>`
+        : ranked.slice(0, 10).map(({ recipe: r, matched }) => {
+            const img = isGenericPlaceholderDishImg(r.imageUrl) ? getFallbackDishImageForTitle(r.title, r.category, r.ingredients) : r.imageUrl;
+            const totalIngs = Math.max(1, (r.ingredients || []).length);
+            const pct = Math.min(100, Math.round((matched.length / totalIngs) * 100));
+            return `
+              <div class="section-card" style="padding:10px 11px; margin-bottom:8px;">
+                <div style="display:flex; gap:9px; align-items:center; margin-bottom:7px;">
+                  <img src="${escapeHtml(img)}" alt="${escapeHtml(r.title)}" referrerpolicy="no-referrer" style="width:56px; height:56px; border-radius:10px; object-fit:cover; flex-shrink:0;" onerror="handleRecipeImgError(this, '${escapeHtml(r.title)}', '${escapeHtml(r.category || '')}')" />
+                  <div style="flex:1; min-width:0;">
+                    <div style="font-size:13.5px; font-weight:800; line-height:1.25;">${escapeHtml(r.title)}</div>
+                    <div style="font-size:11px; color:var(--accent); font-weight:800; margin-top:2px;">♻️ Braucht ${matched.length} Vorräte auf (${pct} % Abdeckung)</div>
+                    <div style="font-size:10.5px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(matched.map((m) => m.name).join(', '))}</div>
+                  </div>
+                </div>
+                <div class="btn-row" style="gap:6px;">
+                  <button type="button" class="btn btn-primary" style="padding:7px 10px; font-size:11.5px;" onclick="planLeftoverRecipeToday('${escapeHtml(r.id)}')">📅 Für heute planen</button>
+                  <button type="button" class="btn btn-secondary" style="width:auto; padding:7px 11px; font-size:11.5px;" onclick="closeLeftoverPlannerModal(); openRecipeDetail('${escapeHtml(r.id)}')">Öffnen</button>
+                </div>
+              </div>
+            `;
+          }).join('')
+    }
+  `;
+  modal.classList.add('open');
+}
+
+function closeLeftoverPlannerModal() {
+  document.getElementById('leftoverPlannerModal')?.classList.remove('open');
+}
+
+async function planLeftoverRecipeToday(recipeId) {
+  const days = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+  const today = days[new Date().getDay()];
+  if (!state.weekPlan || typeof state.weekPlan !== 'object') state.weekPlan = {};
+  state.weekPlan[today] = recipeId;
+  touchWeekPlanTimestamp();
+  await dbPut('meta', { key: 'weekPlan', value: state.weekPlan });
+  renderWeekPlan();
+  broadcastSyncUpdate();
+  closeLeftoverPlannerModal();
+  switchTab('planner');
+  showToast(`♻️ Reste-Gericht für ${today} eingeplant!`);
+}
+
+// --- 3. EINKAUFS-PREISVERGLEICH & WOCHENBUDGET-TRACKER ---
+function getWeeklyShoppingBudgetEuro() {
+  try {
+    const val = parseFloat(localStorage.getItem('kt_weekly_budget_v63') || '0');
+    return isNaN(val) || val < 0 ? 0 : val;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function saveWeeklyShoppingBudgetEuro() {
+  const inp = document.getElementById('weeklyBudgetInput');
+  const val = parseFloat(String(inp?.value || '').replace(',', '.'));
+  const safeVal = !isNaN(val) && val > 0 ? Math.round(val * 100) / 100 : 0;
+  try {
+    localStorage.setItem('kt_weekly_budget_v63', String(safeVal));
+  } catch (_) {}
+  renderShoppingBudgetComparisonCard();
+  showToast(safeVal > 0 ? `💶 Wochenbudget auf ${safeVal.toFixed(2).replace('.', ',')} € gespeichert!` : 'Wochenbudget deaktiviert');
+}
+
+function parseOfferEuroNumeric(priceStr) {
+  const m = String(priceStr || '').replace(/\s/g, '').match(/(\d+(?:[.,]\d{1,2})?)/);
+  if (!m) return 0;
+  const v = parseFloat(m[1].replace(',', '.'));
+  return !isNaN(v) && v > 0 && v < 250 ? v : 0;
+}
+
+function renderShoppingBudgetComparisonCard() {
+  const el = document.getElementById('shoppingBudgetComparisonCard');
+  if (!el) return;
+  const openItems = (state.shoppingList || []).filter((i) => i && !i.checked);
+  if (openItems.length === 0) {
+    el.innerHTML = '';
+    return;
+  }
+
+  let estTotal = 0;
+  let matchedPriceCount = 0;
+  const retailerTotals = new Map();
+
+  openItems.forEach((item) => {
+    const directP = parseOfferEuroNumeric(item.price);
+    const bestOff = findBestOfferForIngredientName(item.name);
+    const offerP = bestOff ? parseOfferEuroNumeric(bestOff.price) : 0;
+    const itemEst = directP > 0 ? directP : offerP > 0 ? offerP : 1.79;
+    estTotal += itemEst;
+    if (directP > 0 || offerP > 0) matchedPriceCount++;
+
+    if (bestOff && bestOff.retailer && offerP > 0 && isRetailerCurrentlyEnabled(bestOff.retailer)) {
+      const rKey = normalizeRetailerId(bestOff.retailer);
+      const prev = retailerTotals.get(rKey) || { retailer: rKey, hits: 0, dealSum: 0 };
+      prev.hits++;
+      prev.dealSum += offerP;
+      retailerTotals.set(rKey, prev);
+    }
+  });
+
+  const rankedRetailers = Array.from(retailerTotals.values())
+    .map((r) => ({
+      ...r,
+      projectedTotal: r.dealSum + Math.max(0, openItems.length - r.hits) * 1.99
+    }))
+    .sort((a, b) => a.projectedTotal - b.projectedTotal)
+    .slice(0, 3);
+
+  const budget = getWeeklyShoppingBudgetEuro();
+  const pct = budget > 0 ? Math.min(100, Math.round((estTotal / budget) * 100)) : 0;
+  const fillCls = budget > 0 && estTotal > budget ? 'budget-over' : budget > 0 && pct >= 85 ? 'budget-warn' : '';
+
+  el.innerHTML = `
+    <div class="section-card" style="padding:9px 11px; margin-bottom:8px; border-color:rgba(21,128,61,0.34);">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+        <div style="font-size:12px; font-weight:800;">
+          💶 Geschätzte Summe: <span style="color:var(--accent);">${estTotal.toFixed(2).replace('.', ',')} €</span>
+          <span style="font-size:10px; color:var(--text-muted); font-weight:600;">(${matchedPriceCount}/${openItems.length} mit Angebotspreis)</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <input id="weeklyBudgetInput" type="number" step="5" min="0" class="text-input" style="width:66px; padding:3px 6px; font-size:11px; font-weight:700;" placeholder="Budget" value="${budget > 0 ? budget : ''}" onkeydown="if(event.key==='Enter') saveWeeklyShoppingBudgetEuro()" />
+          <button type="button" class="pill-btn" style="font-size:10px; padding:3px 7px;" onclick="saveWeeklyShoppingBudgetEuro()">€ OK</button>
+        </div>
+      </div>
+      ${
+        budget > 0
+          ? `<div class="budget-progress-track"><div class="budget-progress-fill ${fillCls}" style="width:${pct}%;"></div></div>
+             <div style="font-size:10.5px; color:${estTotal > budget ? 'var(--danger)' : 'var(--text-muted)'}; font-weight:700;">
+               ${estTotal > budget ? `⚠️ ${(estTotal - budget).toFixed(2).replace('.', ',')} € über deinem Wochenbudget (${budget.toFixed(2).replace('.', ',')} €)` : `✓ ${pct} % vom Wochenbudget (${(budget - estTotal).toFixed(2).replace('.', ',')} € übrig)`}
+             </div>`
+          : ''
+      }
+      ${
+        rankedRetailers.length > 0
+          ? `<div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px;">
+               ${rankedRetailers.map((r, idx) => `<span class="tag-mini" style="font-size:10px; padding:2px 7px; ${idx === 0 ? 'background:rgba(22,163,74,0.18); color:var(--accent); font-weight:800; border:1px solid rgba(22,163,74,0.38);' : ''}">${idx === 0 ? '🏆 ' : ''}${escapeHtml(r.retailer)}: ~${r.projectedTotal.toFixed(2).replace('.', ',')} € (${r.hits} Deals)</span>`).join('')}
+             </div>`
+          : ''
+      }
+    </div>
+  `;
+}
+
+// --- 4. KASSENBON-FOTO -> VORRATSKAMMER ---
+state.pendingReceiptItems = [];
+
+async function handleReceiptPhotoUpload(event) {
+  const file = event?.target?.files && event.target.files[0];
+  if (!file) return;
+  const modal = document.getElementById('receiptScanModal');
+  const body = document.getElementById('receiptScanBody');
+  if (!modal || !body) return;
+
+  modal.classList.add('open');
+  body.innerHTML = `<div class="section-card" style="text-align:center; padding:22px;">⏳ Lese Kassenbon-Foto aus (KI / OCR)...</div>`;
+
+  try {
+    const dataUrl = await compressImageFileToDataUrl(file, 1400, 0.85);
+    let parsedItems = [];
+    let retailerName = '';
+
+    const hasAi = Boolean((state.household?.geminiKey || state.household?.backupAiKey || '').trim().length > 10);
+    if (hasAi && typeof callVisionAiForJson === 'function') {
+      const prompt = 'Lies ALLE gekauften Lebensmittel aus diesem deutschen Supermarkt-Kassenbon aus (ignoriere Pfand, Summe, MwSt, Datum, Bar/EC). Antworte NUR als JSON: {"retailer": "REWE", "items": [{"name": "Produktname", "quantity": 1, "unit": "Stk.", "price": "1,49 €"}]}';
+      const aiData = await callVisionAiForJson(dataUrl, prompt);
+      if (aiData && Array.isArray(aiData.items)) {
+        retailerName = String(aiData.retailer || '').trim();
+        parsedItems = aiData.items.filter((x) => x && x.name).map((x) => ({
+          selected: true,
+          name: String(x.name).trim(),
+          quantity: Number(x.quantity) > 0 ? Number(x.quantity) : 1,
+          unit: String(x.unit || '').trim(),
+          price: String(x.price || '').trim(),
+          retailer: retailerName
+        }));
+      }
+    }
+
+    if (parsedItems.length === 0 && typeof runBrowserOcrFallback === 'function') {
+      const ocrText = await runBrowserOcrFallback(dataUrl, () => {});
+      const lines = String(ocrText || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length >= 4);
+      const skipRx = /(summe|gesamt|ec-karte|bar|rückgeld|mwst|ust|steuer|pfand|datum|uhr|filiale|kasse|vielen dank|tse|uid|eur\b)/i;
+      lines.forEach((line) => {
+        if (skipRx.test(line)) return;
+        const pm = line.match(/^(.{3,42}?)\s+(\d{1,3}[.,]\d{2})\s*[ABab€]?$/);
+        if (pm) {
+          parsedItems.push({
+            selected: true,
+            name: pm[1].replace(/[^a-zA-ZäöüÄÖÜß0-9\s.,/-]/g, '').trim(),
+            quantity: 1,
+            unit: '',
+            price: `${pm[2].replace('.', ',')} €`,
+            retailer: retailerName
+          });
+        }
+      });
+    }
+
+    state.pendingReceiptItems = parsedItems;
+    renderReceiptScanReview(dataUrl, retailerName);
+  } catch (_) {
+    body.innerHTML = `<div class="section-card" style="text-align:center;">⚠️ Kassenbon konnte nicht gelesen werden. Bitte ein schärferes Foto versuchen.</div>`;
+  } finally {
+    if (event.target) event.target.value = '';
+  }
+}
+
+function renderReceiptScanReview(imgUrl, retailerName) {
+  const body = document.getElementById('receiptScanBody');
+  if (!body) return;
+  const items = Array.isArray(state.pendingReceiptItems) ? state.pendingReceiptItems : [];
+  body.innerHTML = `
+    <div class="section-card" style="padding:10px 12px;">
+      <div style="font-size:13px; font-weight:800; margin-bottom:4px;">🧾 ${items.length} erkannte Artikel${retailerName ? ` (${escapeHtml(retailerName)})` : ''}</div>
+      <div class="section-desc" style="margin-bottom:8px;">Prüfe die Artikel und übernimm sie mit einem Tipp in deine Vorratskammer:</div>
+      ${imgUrl ? `<img src="${escapeHtml(imgUrl)}" alt="Kassenbon" style="width:100%; max-height:140px; object-fit:contain; border-radius:9px; background:#0f172a; margin-bottom:8px;" />` : ''}
+      ${
+        items.length === 0
+          ? `<div style="font-size:12px; color:var(--text-muted); padding:10px 0;">Keine eindeutigen Posten erkannt. Tipp: Hinterlege im Familien-Konto einen kostenlosen KI-Key (Groq/Gemini) für beste Kassenbon-Erkennung.</div>`
+          : items.map((it, idx) => `
+              <div style="display:flex; align-items:center; gap:7px; padding:6px 0; border-bottom:1px solid var(--border);">
+                <input type="checkbox" ${it.selected ? 'checked' : ''} onchange="state.pendingReceiptItems[${idx}].selected = this.checked" style="width:18px; height:18px; accent-color:var(--primary);" />
+                <input type="text" class="text-input" style="flex:1; padding:5px 7px; font-size:12px;" value="${escapeHtml(it.name)}" onchange="state.pendingReceiptItems[${idx}].name = this.value" />
+                <span style="font-size:11px; font-weight:800; color:var(--accent); white-space:nowrap;">${escapeHtml(it.price || '')}</span>
+              </div>
+            `).join('')
+      }
+      <button type="button" class="btn btn-accent" style="margin-top:10px;" ${items.length === 0 ? 'disabled' : ''} onclick="importSelectedReceiptItemsToPantry()">
+        ✅ Ausgewählte Artikel in Vorratskammer buchen
+      </button>
+    </div>
+  `;
+}
+
+async function importSelectedReceiptItemsToPantry() {
+  const chosen = (state.pendingReceiptItems || []).filter((x) => x && x.selected && String(x.name || '').trim());
+  if (chosen.length === 0) {
+    showToast('Bitte mindestens 1 Artikel auswählen');
+    return;
+  }
+  const pseudoShop = chosen.map((c, idx) => ({
+    id: 'rcpt-' + Date.now() + '-' + idx,
+    name: c.retailer ? `${c.name} (${c.retailer})` : c.name,
+    spec: c.unit || '',
+    quantity: c.quantity > 1 ? `${c.quantity}×` : '1×',
+    price: c.price || '',
+    retailer: c.retailer || ''
+  }));
+  const count = await bookShoppingItemsArrayToPantry(pseudoShop, false);
+  state.pendingReceiptItems = [];
+  closeReceiptScanModal();
+  renderPantryTab();
+  showToast(`🧾 ${count} Kassenbon-Artikel in die Vorratskammer übernommen!`);
+}
+
+function closeReceiptScanModal() {
+  document.getElementById('receiptScanModal')?.classList.remove('open');
+}
+
+// --- 6. ALLERGIE- & ERNÄHRUNGS-FILTER IM HAUSHALT ---
+const HOUSEHOLD_DIET_PREFS_META = [
+  { id: 'lactose_free', label: '🥛 Laktosefrei' },
+  { id: 'gluten_free', label: '🌾 Glutenfrei' },
+  { id: 'vegetarian', label: '🥦 Vegetarisch' },
+  { id: 'vegan', label: '🌱 Vegan' },
+  { id: 'no_pork', label: '🚫 Ohne Schwein' },
+  { id: 'nut_free', label: '🥜 Nussfrei' }
+];
+
+function getHouseholdDietPrefs() {
+  try {
+    const raw = localStorage.getItem('kt_household_diet_prefs_v63');
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function toggleHouseholdDietPref(prefId) {
+  const cur = new Set(getHouseholdDietPrefs());
+  if (cur.has(prefId)) cur.delete(prefId);
+  else cur.add(prefId);
+  try {
+    localStorage.setItem('kt_household_diet_prefs_v63', JSON.stringify(Array.from(cur)));
+  } catch (_) {}
+  renderHouseholdDietPrefsCard();
+  renderCategoryChips();
+  renderRecipes();
+}
+
+function renderHouseholdDietPrefsCard() {
+  const card = document.getElementById('householdDietPrefsCard');
+  if (!card) return;
+  const activeSet = new Set(getHouseholdDietPrefs());
+  card.innerHTML = `
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:5px;">
+      <div class="section-title" style="margin-bottom:0;">🛡️ Ernährungs- &amp; Allergie-Filter</div>
+      <span class="validity-pill ${activeSet.size > 0 ? 'valid-active' : ''}">${activeSet.size > 0 ? `${activeSet.size} aktiv` : 'Optional'}</span>
+    </div>
+    <div class="section-desc" style="margin-bottom:8px;">
+      Markiert unpassende Rezepte automatisch mit einem kleinen Warn-Hinweis und schaltet den Filter <strong>„🛡️ Verträglich“</strong> frei:
+    </div>
+    <div style="display:flex; flex-wrap:wrap; gap:6px;">
+      ${HOUSEHOLD_DIET_PREFS_META.map((p) => `<button type="button" class="chip ${activeSet.has(p.id) ? 'active' : ''}" onclick="toggleHouseholdDietPref('${p.id}')">${activeSet.has(p.id) ? '✓ ' : ''}${p.label}</button>`).join('')}
+    </div>
+  `;
+}
+
+function detectRecipeAllergenFlags(r) {
+  const prefs = getHouseholdDietPrefs();
+  if (!prefs || prefs.length === 0 || !r) return [];
+  const hay = `${r.title || ''} ${(r.ingredients || []).map((i) => i?.name || '').join(' ')}`.toLowerCase();
+  const flags = [];
+  if (prefs.includes('lactose_free') && !/laktosefrei/.test(hay) && /\b(milch|sahne|schlagsahne|kochsahne|butter|schmand|quark|frischkäse|joghurt|käse|parmesan|mozzarella|feta|gouda|crème fraîche|creme fraiche|mascarpone|ricotta)\b/.test(hay)) {
+    flags.push('Enthält Laktose');
+  }
+  if (prefs.includes('gluten_free') && !/glutenfrei/.test(hay) && /\b(weizenmehl|mehl|nudeln|pasta|spaghetti|penne|lasagne|fusilli|tagliatelle|spätzle|gnocchi|brot|toast|brötchen|semmel|paniermehl|blätterteig|pizzateig|sojasauce)\b/.test(hay)) {
+    flags.push('Enthält Gluten');
+  }
+  if (prefs.includes('vegetarian') && /\b(hackfleisch|rinderhack|rind|schwein|hähnchen|huhn|pute|speck|bacon|schinken|salami|wurst|bratwurst|cevapcici|fleisch|lachs|fisch|garnele|thunfisch|kabeljau)\b/.test(hay)) {
+    flags.push('Nicht vegetarisch');
+  }
+  if (prefs.includes('vegan') && /\b(hackfleisch|rind|schwein|hähnchen|huhn|pute|speck|bacon|schinken|salami|wurst|cevapcici|fleisch|lachs|fisch|garnele|ei\b|eier|milch|sahne|butter|schmand|quark|frischkäse|joghurt|käse|parmesan|mozzarella|feta|honig)\b/.test(hay)) {
+    flags.push('Nicht vegan');
+  }
+  if (prefs.includes('no_pork') && /\b(schwein|schweinehack|speck|bacon|schinken|salami|bratwurst|mettwurst|kasseler|schnitzel)\b/.test(hay)) {
+    flags.push('Schweinefleisch');
+  }
+  if (prefs.includes('nut_free') && /\b(walnuss|haselnuss|erdnuss|mandel|cashew|pistazie|pecan|macadamia|pinienkern|nüsse|nuss)\b/.test(hay)) {
+    flags.push('Enthält Nüsse');
+  }
+  return flags;
+}
+
+// --- 7. MULTI-GERICHT-TIMER & KOCH-ZEITLEISTE ---
+function openMultiTimerModal() {
+  const modal = document.getElementById('multiTimerModal');
+  const body = document.getElementById('multiTimerBody');
+  if (!modal || !body) return;
+  const recs = getAllSelectableRecipesForPlanner();
+  const r1Default = state.multiTimerR1 || recs[0]?.id || '';
+  const r2Default = state.multiTimerR2 || recs[1]?.id || recs[0]?.id || '';
+  const targetDefault = state.multiTimerTargetTime || '18:30';
+
+  body.innerHTML = `
+    <div class="section-card">
+      <div class="section-title">⏱ 2 Gerichte perfekt gleichzeitig servieren</div>
+      <div class="section-desc">Wähle Hauptgericht, Beilage &amp; Wunsch-Uhrzeit – die App berechnet die genaue Start-Zeitleiste:</div>
+      <div class="input-group">
+        <label class="input-label">Hauptgericht</label>
+        <select id="multiTimerRec1" class="select-input" onchange="renderMultiTimerTimeline()">
+          ${recs.map((r) => `<option value="${escapeHtml(r.id)}" ${r.id === r1Default ? 'selected' : ''}>${escapeHtml(r.title)} (${r.prepTime || 25} Min)</option>`).join('')}
+        </select>
+      </div>
+      <div class="input-group">
+        <label class="input-label">Beilage / 2. Gericht</label>
+        <select id="multiTimerRec2" class="select-input" onchange="renderMultiTimerTimeline()">
+          ${recs.map((r) => `<option value="${escapeHtml(r.id)}" ${r.id === r2Default ? 'selected' : ''}>${escapeHtml(r.title)} (${r.prepTime || 25} Min)</option>`).join('')}
+        </select>
+      </div>
+      <div class="input-group" style="margin-bottom:4px;">
+        <label class="input-label">🎯 Fertig / Servieren um (Uhrzeit)</label>
+        <input id="multiTimerTarget" type="time" class="text-input" value="${escapeHtml(targetDefault)}" onchange="renderMultiTimerTimeline()" />
+      </div>
+    </div>
+    <div id="multiTimerTimelineBox"></div>
+  `;
+  modal.classList.add('open');
+  renderMultiTimerTimeline();
+}
+
+function closeMultiTimerModal() {
+  document.getElementById('multiTimerModal')?.classList.remove('open');
+}
+
+function renderMultiTimerTimeline() {
+  const box = document.getElementById('multiTimerTimelineBox');
+  if (!box) return;
+  const recs = getAllSelectableRecipesForPlanner();
+  const r1Id = document.getElementById('multiTimerRec1')?.value || '';
+  const r2Id = document.getElementById('multiTimerRec2')?.value || '';
+  const targetTime = document.getElementById('multiTimerTarget')?.value || '18:30';
+  state.multiTimerR1 = r1Id;
+  state.multiTimerR2 = r2Id;
+  state.multiTimerTargetTime = targetTime;
+
+  const r1 = recs.find((x) => x.id === r1Id);
+  const r2 = recs.find((x) => x.id === r2Id);
+  if (!r1 || !r2) return;
+
+  const [hh, mm] = targetTime.split(':').map((n) => parseInt(n, 10) || 0);
+  const targetTotalMin = hh * 60 + mm;
+  const fmtClock = (totalMin) => {
+    const m = ((totalMin % 1440) + 1440) % 1440;
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  };
+
+  const t1 = Math.max(5, parseInt(r1.prepTime, 10) || 25);
+  const t2 = Math.max(5, parseInt(r2.prepTime, 10) || 20);
+  const events = [
+    { min: targetTotalMin - t1, label: `Start: ${r1.title}`, sub: `Dauer: ca. ${t1} Min`, durSec: t1 * 60, timerLabel: r1.title },
+    { min: targetTotalMin - t2, label: `Start: ${r2.title}`, sub: `Dauer: ca. ${t2} Min`, durSec: t2 * 60, timerLabel: r2.title },
+    { min: targetTotalMin, label: '🍽️ Beide Gerichte servieren!', sub: 'Alles gleichzeitig heiß auf dem Tisch', durSec: 0, timerLabel: '' }
+  ].sort((a, b) => a.min - b.min);
+
+  box.innerHTML = `
+    <div class="section-card">
+      <div class="section-title" style="margin-bottom:8px;">📋 Deine parallele Koch-Zeitleiste</div>
+      ${events.map((ev) => `
+        <div class="timeline-step-row">
+          <span class="timeline-clock-pill">${fmtClock(ev.min)}</span>
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:12.5px; font-weight:800; line-height:1.25;">${escapeHtml(ev.label)}</div>
+            <div style="font-size:10.5px; color:var(--text-muted);">${escapeHtml(ev.sub)}</div>
+          </div>
+          ${ev.durSec > 0 ? `<button type="button" class="pill-btn" style="font-size:10.5px; padding:4px 8px; flex-shrink:0;" onclick="startCookTimer('${escapeHtml(ev.timerLabel.slice(0, 22))}', ${ev.durSec}); showToast('⏲ Timer gestartet!')">⏲ Start</button>` : ''}
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+// --- 8. AUTOMATISCHE "AUS DEM VORRAT ERSETZEN"-TIPPS IM REZEPT ---
+const PANTRY_INGREDIENT_SUBSTITUTIONS = [
+  { target: /\bschmand\b/i, alts: ['crème fraîche', 'creme fraiche', 'saure sahne', 'frischkäse', 'naturjoghurt', 'joghurt', 'griechischer joghurt'], note: '1:1 als cremige Bindung nutzbar' },
+  { target: /\bcr[èe]me\s*fra[îi]che\b/i, alts: ['schmand', 'saure sahne', 'frischkäse', 'mascarpone', 'joghurt'], note: 'ähnlich cremig' },
+  { target: /\bschlagsahne|kochsahne|sahne\b/i, alts: ['milch', 'kokosmilch', 'frischkäse', 'schmand'], note: 'Milch mit etwas Butter oder Frischkäse binden' },
+  { target: /\bbutter\b/i, alts: ['olivenöl', 'rapsöl', 'margarine', 'sonnenblumenöl'], note: 'etwas weniger Öl zum Braten verwenden' },
+  { target: /\bolivenöl\b/i, alts: ['rapsöl', 'sonnenblumenöl', 'butter'], note: 'neutraler Ersatz zum Anbraten' },
+  { target: /\bzitrone|zitronensaft\b/i, alts: ['limette', 'apfelessig', 'weißweinessig', 'essig'], note: 'sparsamer dosieren für frische Säure' },
+  { target: /\bspaghetti|penne|fusilli|rigatoni|tagliatelle|nudeln|pasta\b/i, alts: ['spaghetti', 'penne', 'fusilli', 'rigatoni', 'tagliatelle', 'gnocchi', 'reis', 'spätzle'], note: 'andere Pasta-Sorte aus deinem Vorrat' },
+  { target: /\bhackfleisch|rinderhackfleisch\b/i, alts: ['linsen', 'rote linsen', 'champignons', 'tofu'], note: 'herzhafte Vorrats-Alternative' },
+  { target: /\bparmesan|grana padano|pecorino\b/i, alts: ['gouda', 'emmentaler', 'cheddar', 'reibekäse', 'feta'], note: 'zum Überbacken oder Verfeinern' }
+];
+
+function renderPantrySubstitutionTipsHtml(r) {
+  if (!r || state.pantryEnabled === false) return '';
+  const stocked = (state.pantryItems || []).filter((p) => (Number(p?.remainingAmount) || 0) > 0);
+  if (stocked.length === 0) return '';
+
+  const tips = [];
+  for (const ing of r.ingredients || []) {
+    const ingKey = normalizePantryFoodMatchKey(ing?.name || '');
+    if (!ingKey) continue;
+    const hasExact = stocked.some((p) => {
+      const pk = normalizePantryFoodMatchKey(p.name);
+      return pk === ingKey || (typeof doesGermanFoodTermMatchHeadNoun === 'function' && (doesGermanFoodTermMatchHeadNoun(ingKey, pk) || doesGermanFoodTermMatchHeadNoun(pk, ingKey)));
+    });
+    if (hasExact) continue;
+
+    for (const rule of PANTRY_INGREDIENT_SUBSTITUTIONS) {
+      if (!rule.target.test(ingKey)) continue;
+      const hitAlt = stocked.find((p) => {
+        const pn = String(p.name || '').toLowerCase();
+        return rule.alts.some((alt) => pn.includes(alt)) && normalizePantryFoodMatchKey(p.name) !== ingKey;
+      });
+      if (hitAlt && !tips.some((t) => t.missing.toLowerCase() === ing.name.toLowerCase())) {
+        tips.push({ missing: ing.name, subName: hitAlt.name, note: rule.note });
+        break;
+      }
+    }
+    if (tips.length >= 4) break;
+  }
+
+  if (tips.length === 0) return '';
+  return `
+    <div class="pantry-sub-tip-card">
+      <div style="font-weight:800; color:var(--accent); margin-bottom:4px;">🔄 Aus deinem Vorrat ersetzen:</div>
+      ${tips.map((t) => `<div style="margin-bottom:2px;">• Statt <strong>${escapeHtml(t.missing)}</strong> → <strong>${escapeHtml(t.subName)}</strong> (${escapeHtml(t.note)})</div>`).join('')}
+    </div>
+  `;
+}
+
+// --- 9. DRUCKBARES KOCHBUCH (HTML/PDF) & JAHRESRÜCKBLICK ---
+function exportPrintableCookbookHtml() {
+  const recipes = Array.isArray(state.recipes) ? state.recipes : [];
+  if (recipes.length === 0) {
+    showToast('Keine Rezepte zum Exportieren vorhanden');
+    return;
+  }
+  const sections = recipes.map((r, i) => {
+    const ings = (r.ingredients || []).map((ing) => {
+      const amt = formatIngredientAmountAndUnit(ing, r.portions || 4, r.portions || 4);
+      return `<li><strong>${escapeHtml(amt)}</strong> ${escapeHtml(ing.name)}</li>`;
+    }).join('');
+    const steps = (r.steps || []).map((s) => `<li>${escapeHtml(s)}</li>`).join('');
+    return `
+      <article style="page-break-inside:avoid; border:1px solid #e5e7eb; border-radius:14px; padding:18px; margin-bottom:20px;">
+        <h2 style="margin:0 0 6px; color:#c2410c;">${i + 1}. ${escapeHtml(r.title)}</h2>
+        <div style="font-size:12px; color:#6b7280; margin-bottom:10px;">⏱ ${r.prepTime || 25} Min · 👥 ${r.portions || 4} Portionen · ${escapeHtml(r.category || '')}</div>
+        ${r.imageUrl && /^https?:|^data:image\//.test(r.imageUrl) ? `<img src="${escapeHtml(r.imageUrl)}" style="width:100%; max-height:240px; object-fit:cover; border-radius:10px; margin-bottom:10px;" />` : ''}
+        <h3>Zutaten</h3><ul>${ings}</ul>
+        <h3>Zubereitung</h3><ol>${steps}</ol>
+      </article>
+    `;
+  }).join('');
+
+  const fullDoc = `<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><title>KochTresor Familien-Kochbuch (${escapeHtml(state.household.code)})</title>
+    <style>body{font-family:system-ui,-apple-system,sans-serif;max-width:780px;margin:24px auto;padding:0 16px;color:#111827;line-height:1.5;} @media print{body{margin:0;}}</style>
+    </head><body><h1>🍲 KochTresor Familien-Kochbuch – ${escapeHtml(state.household.code)}</h1>
+    <p style="color:#6b7280;">${recipes.length} Rezepte · Exportiert am ${new Date().toLocaleDateString('de-DE')}</p>${sections}</body></html>`;
+
+  const blob = new Blob([fullDoc], { type: 'text/html; charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `KochTresor-Kochbuch-${state.household.code}.html`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast(`📖 Familien-Kochbuch mit ${recipes.length} Rezepten exportiert (im Browser öffnen & als PDF drucken)!`);
+}
+
+function openYearReviewModal() {
+  const modal = document.getElementById('yearReviewModal');
+  const body = document.getElementById('yearReviewBody');
+  if (!modal || !body) return;
+
+  const recipes = Array.isArray(state.recipes) ? state.recipes : [];
+  const totalCooked = recipes.reduce((sum, r) => sum + (Number(r.cookedCount) || 0), 0);
+  const favCount = recipes.filter((r) => r.isFavorite).length;
+  const pantryStocked = (state.pantryItems || []).filter((p) => (Number(p?.remainingAmount) || 0) > 0).length;
+  const topCooked = [...recipes].sort((a, b) => (Number(b.cookedCount) || 0) - (Number(a.cookedCount) || 0))[0];
+  const neverCooked = recipes.filter((r) => !r.lastCookedAt).length;
+
+  body.innerHTML = `
+    <div class="section-card" style="text-align:center; background:linear-gradient(135deg, rgba(224,90,30,0.14), rgba(21,128,61,0.12)); border-color:rgba(224,90,30,0.45);">
+      <div style="font-size:34px; margin-bottom:4px;">🎉</div>
+      <div style="font-size:17px; font-weight:900;">Euer KochTresor Jahresrückblick ${new Date().getFullYear()}</div>
+      <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Haushalt: <strong>${escapeHtml(state.household.code)}</strong></div>
+    </div>
+    <div class="year-stat-grid">
+      <div class="year-stat-tile"><div class="year-stat-big">${recipes.length}</div><div class="year-stat-lbl">Gespeicherte Rezepte</div></div>
+      <div class="year-stat-tile"><div class="year-stat-big">${totalCooked}</div><div class="year-stat-lbl">Gemeinsam gekocht</div></div>
+      <div class="year-stat-tile"><div class="year-stat-big">${favCount}</div><div class="year-stat-lbl">❤️ Lieblingsgerichte</div></div>
+      <div class="year-stat-tile"><div class="year-stat-big">${pantryStocked}</div><div class="year-stat-lbl">🥫 Vorräte erfasst</div></div>
+    </div>
+    ${
+      topCooked && (Number(topCooked.cookedCount) || 0) > 0
+        ? `<div class="section-card">
+             <div class="section-title">🏆 Meistgekochtes Gericht</div>
+             <div style="font-size:14px; font-weight:800;">${escapeHtml(topCooked.title)}</div>
+             <div class="section-desc" style="margin-bottom:0;">${topCooked.cookedCount}× gekocht – ein echter Familien-Klassiker!</div>
+           </div>`
+        : ''
+    }
+    <div class="section-card">
+      <div class="section-title">💡 Tipp für das nächste Jahr</div>
+      <div class="section-desc" style="margin-bottom:8px;">
+        Ihr habt noch <strong>${neverCooked} Rezepte</strong>, die ihr bisher noch nicht ausprobiert habt.
+      </div>
+      <button type="button" class="btn btn-primary" onclick="closeYearReviewModal(); setCategory('Lange-nicht-gekocht'); switchTab('recipes');">🕰️ Ungekochte Rezepte entdecken</button>
+    </div>
+  `;
+  modal.classList.add('open');
+}
+
+function closeYearReviewModal() {
+  document.getElementById('yearReviewModal')?.classList.remove('open');
 }

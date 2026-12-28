@@ -3992,6 +3992,144 @@ body.theme-light .compact-week-body {
   background: #f6f0e6;
 }
 
+/* v62: Inline-Editor für manuelle Vorratsmenge & 100 %-Basis (z.B. 15 L = 100 %) */
+.pantry-manual-edit-box {
+  margin: 7px 0 4px;
+  padding: 8px 9px;
+  border-radius: 11px;
+  background: var(--bg-elevated);
+  border: 1.5px solid rgba(224, 90, 30, 0.48);
+  box-shadow: 0 3px 10px rgba(224, 90, 30, 0.09);
+}
+
+body.theme-light .pantry-manual-edit-box {
+  background: #fffaf3;
+  border-color: rgba(224, 90, 30, 0.45);
+}
+
+/* ============================================================================
+   v63: MHD-BADGES, BUDGET-VERGLEICH, ALLERGIE-WARNUNGEN, ERSATZ-TIPPS & TIMELINE
+   ============================================================================ */
+.pantry-mhd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+.pantry-mhd-ok {
+  background: rgba(22, 163, 74, 0.14);
+  color: #16a34a;
+  border-color: rgba(22, 163, 74, 0.35);
+}
+.pantry-mhd-soon {
+  background: rgba(245, 158, 11, 0.18);
+  color: #d97706;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+.pantry-mhd-expired {
+  background: rgba(239, 68, 68, 0.18);
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.48);
+}
+
+.budget-progress-track {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+  margin: 6px 0 4px;
+}
+.budget-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #16a34a, #22c55e);
+  transition: width 0.25s ease;
+}
+.budget-progress-fill.budget-warn {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+.budget-progress-fill.budget-over {
+  background: linear-gradient(90deg, #ef4444, #f87171);
+}
+
+.diet-warn-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.15);
+  color: #dc2626;
+  border: 1px solid rgba(239, 68, 68, 0.38);
+}
+
+.pantry-sub-tip-card {
+  margin: 6px 0 12px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px dashed rgba(21, 128, 61, 0.48);
+  background: rgba(21, 128, 61, 0.08);
+  font-size: 11.5px;
+}
+
+.timeline-step-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  margin-bottom: 7px;
+}
+.timeline-clock-pill {
+  min-width: 56px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  font-weight: 900;
+  padding: 4px 7px;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.year-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.year-stat-tile {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 12px 10px;
+  text-align: center;
+}
+.year-stat-big {
+  font-size: 24px;
+  font-weight: 900;
+  color: var(--primary);
+  line-height: 1.1;
+}
+.year-stat-lbl {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  font-weight: 700;
+}
+
+
+
 
 
 
