@@ -228,7 +228,7 @@ var state = {
   recipeViewMode: localStorage.getItem('kt_recipe_view_mode_v17') || 'grid',
   brochureShelfLayout: localStorage.getItem('kt_brochure_layout_v17') || 'grid',
   importSubTab: 'web',
-  offersViewMode: 'all',
+  offersViewMode: 'brochures-grid',
   fridgeBarOpen: false,
   discoveryCollapsed: localStorage.getItem('kt_discovery_collapsed_v17') !== 'false',
   userLocation: loadInitialUserLocation(),
@@ -4303,7 +4303,7 @@ function renderShoppingList() {
         : '';
     const offerHint = matchedOffer
       ? `<div style="font-size:11px; color:#34d399; font-weight:700; margin-top:3px; display:flex; align-items:center; gap:4px; flex-wrap:wrap;" onclick="event.stopPropagation(); openOfferImageLightbox('${escapeHtml(matchedOffer.id)}', event)">
-           ${typeof getRetailerLogoSvgHtml === 'function' ? getRetailerLogoSvgHtml(matchedOffer.retailer, 'logo-sm') : '🏷️'} <span><strong>${escapeHtml(matchedOffer.retailer)}</strong>: ${escapeHtml(matchedOffer.price)} (${escapeHtml(matchedOffer.title)})${savingsInfo && savingsInfo.hasSavings ? ` · <span style="color:#6ee7b7;">💰 -${escapeHtml(savingsInfo.label)}</span>` : ''} 🔍</span>
+           ${typeof getRetailerLogoSvgHtml === 'function' ? getRetailerLogoSvgHtml(matchedOffer.retailer, 'logo-sm') : '🏷️'} <span><strong>${escapeHtml(matchedOffer.retailer)}</strong>: ${escapeHtml(matchedOffer.price)} (${escapeHtml(matchedOffer.title)})${savingsInfo && savingsInfo.hasSavings ? ` · <span style="color:#6ee7b7;">💰 ${escapeHtml(savingsInfo.label)}</span>` : ''} 🔍</span>
          </div>`
       : '';
 
@@ -4438,12 +4438,22 @@ async function toggleShopItemGroup(ids) {
     }
   });
   await saveShoppingList();
-  if (state.pantryEnabled !== false && state.autoTransferCheckedToPantry !== false && typeof handleShoppingItemsCheckedForPantry === 'function') {
-    await handleShoppingItemsCheckedForPantry(newlyCheckedItems, newlyUncheckedIds);
-  }
   renderShoppingList();
   if (typeof renderPantryTab === 'function') renderPantryTab();
   renderOffersTab();
+  if (
+    state.pantryEnabled !== false &&
+    state.autoTransferCheckedToPantry !== false &&
+    newlyCheckedItems.length > 0 &&
+    typeof openPantryConfirmModal === 'function'
+  ) {
+    const unbooked = newlyCheckedItems.filter(
+      (it) => !(state.pantryItems || []).some((p) => Array.isArray(p.bookedShopIds) && p.bookedShopIds.includes(it.id))
+    );
+    if (unbooked.length > 0) {
+      openPantryConfirmModal(unbooked, 'Abgehakter Einkauf');
+    }
+  }
 }
 
 async function deleteShopItemGroup(ids) {
@@ -4466,9 +4476,12 @@ async function deleteShopItem(id) {
 
 async function clearCheckedShoppingItems() {
   const checkedItems = state.shoppingList.filter((i) => i.checked);
-  if (state.pantryEnabled !== false && state.autoTransferCheckedToPantry !== false && checkedItems.length > 0 && typeof bookShoppingItemsArrayToPantry === 'function') {
-    await bookShoppingItemsArrayToPantry(checkedItems, false);
-  }
+  const unbookedChecked =
+    state.pantryEnabled !== false && state.autoTransferCheckedToPantry !== false
+      ? checkedItems.filter(
+          (it) => !(state.pantryItems || []).some((p) => Array.isArray(p.bookedShopIds) && p.bookedShopIds.includes(it.id))
+        )
+      : [];
   const checkedIds = checkedItems.map((i) => i.id);
   recordDeletedShoppingIds(checkedIds);
   state.shoppingList = state.shoppingList.filter((i) => !i.checked);
@@ -4476,7 +4489,11 @@ async function clearCheckedShoppingItems() {
   renderShoppingList();
   if (typeof renderPantryTab === 'function') renderPantryTab();
   renderOffersTab();
-  showToast('✓ Erledigte Einträge in Vorratskammer gesichert & aus Liste entfernt');
+  if (unbookedChecked.length > 0 && typeof openPantryConfirmModal === 'function') {
+    openPantryConfirmModal(unbookedChecked, 'Erledigte Einkäufe');
+  } else {
+    showToast('✓ Erledigte Einträge aus Liste entfernt');
+  }
 }
 
 async function clearAllShoppingItems() {
@@ -4628,9 +4645,6 @@ async function removeTransferredShoppingItemsAfterBring() {
   const removeSet = new Set(idsToRemove);
   const removedItems = (state.shoppingList || []).filter((i) => removeSet.has(i.id));
   state._lastBringClearedBackup = removedItems;
-  if (state.pantryEnabled !== false && state.autoTransferCheckedToPantry !== false && removedItems.length > 0 && typeof bookShoppingItemsArrayToPantry === 'function') {
-    await bookShoppingItemsArrayToPantry(removedItems, false);
-  }
   recordDeletedShoppingIds(idsToRemove);
   state.shoppingList = (state.shoppingList || []).filter((i) => !removeSet.has(i.id));
   state.pendingBringClearSourceIds = [];
@@ -4639,7 +4653,16 @@ async function removeTransferredShoppingItemsAfterBring() {
   if (typeof renderPantryTab === 'function') renderPantryTab();
   renderOffersTab();
   closeBringModal();
-  showToast('🛒 Artikel an Bring! übergeben, in Vorratskammer übernommen & Einkaufsliste geleert!');
+  if (
+    state.pantryEnabled !== false &&
+    state.autoTransferCheckedToPantry !== false &&
+    removedItems.length > 0 &&
+    typeof openPantryConfirmModal === 'function'
+  ) {
+    openPantryConfirmModal(removedItems, 'Bring!-Export');
+  } else {
+    showToast('🛒 Artikel an Bring! übergeben & Einkaufsliste geleert!');
+  }
 }
 
 function openBringTransferModal(title, items, sourceUrl, baseQuantity, requestedQuantity, clearCartOnTransfer = false, recipeId = '', coverImg = '') {
@@ -4694,8 +4717,8 @@ function openBringTransferModal(title, items, sourceUrl, baseQuantity, requested
         state.edgePushDeployed
           ? ''
           : `<div style="margin-bottom:8px; padding:7px 9px; border-radius:9px; background:rgba(224,90,30,0.12); border:1px solid rgba(224,90,30,0.4); font-size:11px;">
-               ⚡ Zuerst einmalig den aktualisierten v57-Code von <code>household-push</code> in Supabase einfügen:
-               <button type="button" class="pill-btn" style="margin-top:5px; font-size:11px; width:100%; justify-content:center;" onclick="copySupabaseEdgePushCodeAndOpen()">📋 v56 Server-Code kopieren &amp; Supabase öffnen ↗</button>
+               ⚡ Zuerst einmalig den aktualisierten v64-Code von <code>household-push</code> in Supabase einfügen:
+               <button type="button" class="pill-btn" style="margin-top:5px; font-size:11px; width:100%; justify-content:center;" onclick="copySupabaseEdgePushCodeAndOpen()">📋 v64 Server-Code kopieren &amp; Supabase öffnen ↗</button>
              </div>`
       }
       <details ${hasSavedBringCreds ? '' : 'open'} class="compact-tools-drawer" style="margin-bottom:8px;">
@@ -8437,7 +8460,7 @@ function togglePlannerToolsDrawer() {
   if (!body) return;
   const isOpen = body.style.display !== 'none';
   body.style.display = isOpen ? 'none' : 'block';
-  if (arrow) arrow.textContent = isOpen ? '▼ KI/Suche' : '▲ Schließen';
+  if (arrow) arrow.textContent = isOpen ? 'Werkzeuge ▼' : 'Schließen ▲';
 }
 
 async function executePlannerOnlineSearch(overrideTerm = '') {
@@ -15977,27 +16000,45 @@ function getOfferMatchContext(offer) {
 }
 
 function setOffersViewMode(mode) {
-  state.offersViewMode = mode || 'all';
+  let nextMode = mode || 'brochures-grid';
+  if (nextMode === 'all') nextMode = 'deals';
+  state.offersViewMode = nextMode;
   document.querySelectorAll('#offersViewModeBar .sub-seg-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.omode === state.offersViewMode);
   });
 
   const brochuresSection = document.getElementById('brochuresSectionCard') || document.getElementById('brochuresShelfSection');
+  const dealsFilterCard = document.getElementById('offersDealsFilterCard');
+  const offersList = document.getElementById('offersListContainer');
+  const offersSummary = document.getElementById('offersSummaryBanner');
+
   if (state.offersViewMode === 'shopping') {
     state.selectedRetailer = 'Passend-Einkauf';
     if (brochuresSection) brochuresSection.style.display = 'none';
+    if (dealsFilterCard) dealsFilterCard.style.display = '';
+    if (offersList) offersList.style.display = '';
+    if (offersSummary) offersSummary.style.display = '';
   } else if (state.offersViewMode === 'recipes') {
     state.selectedRetailer = 'Passend-Rezepte';
     if (brochuresSection) brochuresSection.style.display = 'none';
-  } else if (state.offersViewMode === 'brochures-grid') {
-    state.selectedRetailer = 'Alle';
-    state.brochureShelfLayout = 'grid';
-    if (brochuresSection) brochuresSection.style.display = '';
-  } else {
+    if (dealsFilterCard) dealsFilterCard.style.display = '';
+    if (offersList) offersList.style.display = '';
+    if (offersSummary) offersSummary.style.display = '';
+  } else if (state.offersViewMode === 'deals') {
     if (state.selectedRetailer === 'Passend-Einkauf' || state.selectedRetailer === 'Passend-Rezepte') {
       state.selectedRetailer = 'Alle';
     }
+    if (brochuresSection) brochuresSection.style.display = 'none';
+    if (dealsFilterCard) dealsFilterCard.style.display = '';
+    if (offersList) offersList.style.display = '';
+    if (offersSummary) offersSummary.style.display = '';
+  } else {
+    state.offersViewMode = 'brochures-grid';
+    state.selectedRetailer = 'Alle';
     if (brochuresSection) brochuresSection.style.display = '';
+    if (dealsFilterCard) dealsFilterCard.style.display = 'none';
+    if (offersList) offersList.style.display = 'none';
+    if (offersSummary) offersSummary.style.display = 'none';
   }
 
   renderOffersTab();
@@ -16010,17 +16051,21 @@ function setOfferRetailerFilter(retailerId) {
     state.offersViewMode = 'shopping';
   } else if (retailerId === 'Passend-Rezepte') {
     state.offersViewMode = 'recipes';
-  } else if (state.offersViewMode === 'shopping' || state.offersViewMode === 'recipes') {
-    state.offersViewMode = 'all';
+  } else if (state.offersViewMode === 'shopping' || state.offersViewMode === 'recipes' || state.offersViewMode === 'brochures-grid') {
+    state.offersViewMode = 'deals';
   }
   document.querySelectorAll('#offersViewModeBar .sub-seg-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.omode === state.offersViewMode);
   });
   const brochuresSection = document.getElementById('brochuresSectionCard') || document.getElementById('brochuresShelfSection');
-  if (brochuresSection) {
-    brochuresSection.style.display =
-      state.offersViewMode === 'shopping' || state.offersViewMode === 'recipes' ? 'none' : '';
-  }
+  const dealsFilterCard = document.getElementById('offersDealsFilterCard');
+  const offersList = document.getElementById('offersListContainer');
+  const offersSummary = document.getElementById('offersSummaryBanner');
+  const showDeals = state.offersViewMode !== 'brochures-grid';
+  if (brochuresSection) brochuresSection.style.display = showDeals ? 'none' : '';
+  if (dealsFilterCard) dealsFilterCard.style.display = showDeals ? '' : 'none';
+  if (offersList) offersList.style.display = showDeals ? '' : 'none';
+  if (offersSummary) offersSummary.style.display = showDeals ? '' : 'none';
   renderOffersTab();
   setTimeout(() => {
     const activeChip = document.querySelector('#offerRetailerChips .chip.active');
@@ -16193,6 +16238,20 @@ function renderOffersTab() {
   renderOfferLocationAndValidityBar();
   if (typeof renderOffersStoryRingsBar === 'function') renderOffersStoryRingsBar();
   renderBrochuresCarousel();
+
+  const curOMode = state.offersViewMode === 'all' ? 'deals' : (state.offersViewMode || 'brochures-grid');
+  const bSec = document.getElementById('brochuresSectionCard') || document.getElementById('brochuresShelfSection');
+  const dCard = document.getElementById('offersDealsFilterCard');
+  const oList = document.getElementById('offersListContainer');
+  const oSum = document.getElementById('offersSummaryBanner');
+  document.querySelectorAll('#offersViewModeBar .sub-seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.omode === curOMode);
+  });
+  const showDealsArea = curOMode !== 'brochures-grid';
+  if (bSec) bSec.style.display = showDealsArea ? 'none' : '';
+  if (dCard) dCard.style.display = showDealsArea ? '' : 'none';
+  if (oList) oList.style.display = showDealsArea ? '' : 'none';
+  if (oSum) oSum.style.display = showDealsArea ? '' : 'none';
 
   const chipsEl = document.getElementById('offerRetailerChips');
   const summaryEl = document.getElementById('offersSummaryBanner');
@@ -19964,7 +20023,7 @@ async function copySupabaseEdgePushCodeAndOpen() {
   try {
     let codeText = '';
     try {
-      const r = await fetch('./supabase-edge-household-push.ts?v=57', { cache: 'no-store' });
+      const r = await fetch('./supabase-edge-household-push.ts?v=64', { cache: 'no-store' });
       if (r.ok) codeText = await r.text();
     } catch (_) {}
 
@@ -19995,9 +20054,36 @@ async function copySupabaseEdgePushCodeAndOpen() {
 //      eingetragen und erscheint sofort automatisch in der App!
 // ============================================================================
 
-const APP_CURRENT_VERSION = 'v63';
+const APP_CURRENT_VERSION = 'v64';
 
 const APP_UPDATES_CHANGELOG = [
+  {
+    version: 'v64',
+    date: '30.12.2026',
+    title: 'Nativer Bring!-REST-Sync (fix „not a constructor“), Vorrats-Bestätigung, Produkt-Foto-KI & aufgeräumte 5 Reiter',
+    items: [
+      {
+        cat: 'fix',
+        text: 'Bring!-Export repariert („Bring is not a constructor“): Die Supabase-Funktion household-push nutzt ab sofort 100 % natives fetch() direkt gegen die Bring!-REST-API statt npm:bring-shopping – inkl. Batch-Übertragung & Artikelbildern. Einmalig über den Button im Bring!-Fenster neu in Supabase deployen.'
+      },
+      {
+        cat: 'feature',
+        text: 'Bestätigung vor dem Speichern in die Vorratskammer: Beim Abhaken/Leeren im Einkauf, nach dem Bring!-Export oder per Produkt-Foto öffnet sich ein kompakter Bestätigungs-Dialog – du wählst pro Artikel selbst, ob er in den Vorrat kommt oder nicht.',
+        actionLabel: '🥫 Zur Vorratskammer',
+        actionTab: 'pantry'
+      },
+      {
+        cat: 'feature',
+        text: 'Kamera-Produkt-Foto → KI in Vorratskammer: Mit „📷 Produkt-Foto“ ein Produkt fotografieren – die KI erkennt Produktname, Packungsgröße, Einheit, Kategorie & sichtbares MHD und legt alles zur kurzen Bestätigung bereit.',
+        actionLabel: '📷 Produkt-Foto testen',
+        actionTab: 'pantry'
+      },
+      {
+        cat: 'design',
+        text: 'Alle 5 Bereiche deutlich übersichtlicher: Rezepte mit 1-Zeilen-Suche & kompakten Icon-Toggles, Woche zeigt Mo–So sofort ganz oben (Werkzeuge gebündelt), Angebote mit 3 klaren Reitern (Prospekte · Deals · Passend), Einkauf ohne doppelte Bring!-Box (Budget in Optionen) & ~50 % kompaktere Vorratskarten (Entnahme erst auf Tipp).'
+      }
+    ]
+  },
   {
     version: 'v63',
     date: '28.12.2026',
@@ -20799,24 +20885,30 @@ async function syncItemsWithImagesDirectToBring(clearAfter = false) {
 
     const out = await res.json().catch(() => ({}));
     if (!res.ok || !out?.ok) {
-      const msg = out?.error || (res.status === 404
-        ? 'Bitte aktualisiere zuerst einmalig den v57-Code von household-push in Supabase.'
-        : `Bring!-Fehler (HTTP ${res.status})`);
+      const rawErr = String(out?.error || out?.message || '');
+      const isConstructorBug = /not\s+a\s+constructor/i.test(rawErr);
+      const msg = isConstructorBug
+        ? 'Deine Supabase-Funktion household-push nutzt noch den alten Bring!-Code. Bitte einmal den reparierten v64-Code kopieren & deployen!'
+        : rawErr || (res.status === 404
+          ? 'Bitte aktualisiere zuerst einmalig den v64-Code von household-push in Supabase.'
+          : `Bring!-Fehler (HTTP ${res.status})`);
       if (statusBox) {
         statusBox.style.color = '#ef4444';
-        statusBox.textContent = `❌ ${msg}`;
+        statusBox.innerHTML = isConstructorBug
+          ? `❌ ${escapeHtml(msg)}<div style="margin-top:6px;"><button type="button" class="pill-btn" style="width:100%; justify-content:center; font-size:11px; background:var(--primary); color:#fff; border:none;" onclick="copySupabaseEdgePushCodeAndOpen()">📋 Reparierten v64 Server-Code kopieren &amp; Supabase öffnen ↗</button></div>`
+          : `❌ ${escapeHtml(msg)}`;
       }
       showToast(`❌ ${msg}`);
       return;
     }
 
-    // Falls die Funktion noch v54 war (kein addedCount im Response!), weise freundlich aufs v57-Update hin
+    // Falls die Funktion noch v54 war (kein addedCount im Response!), weise freundlich aufs v64-Update hin
     if (out.addedCount === undefined) {
       if (statusBox) {
         statusBox.style.color = '#f59e0b';
-        statusBox.textContent = '⚠️ Deine Supabase-Funktion household-push läuft noch auf einer älteren Version – bitte einmal den neuen v57-Code einfügen & Deploy klicken!';
+        statusBox.innerHTML = '⚠️ Deine Supabase-Funktion household-push läuft noch auf einer älteren Version – bitte einmal den neuen v64-Code einfügen &amp; Deploy klicken!<div style="margin-top:6px;"><button type="button" class="pill-btn" style="width:100%; justify-content:center; font-size:11px; background:var(--primary); color:#fff; border:none;" onclick="copySupabaseEdgePushCodeAndOpen()">📋 v64 Server-Code kopieren &amp; Supabase öffnen ↗</button></div>';
       }
-      showToast('⚠️ Bitte household-push in Supabase kurz auf v57 aktualisieren!');
+      showToast('⚠️ Bitte household-push in Supabase kurz auf v64 aktualisieren!');
       return;
     }
 
@@ -21319,11 +21411,12 @@ async function bookCheckedShoppingItemsToPantry(includeOpenIfNoneChecked = false
     showToast('Keine Artikel in der Einkaufsliste zum Übernehmen vorhanden.');
     return;
   }
-  const booked = await bookShoppingItemsArrayToPantry(candidates, true);
-  if (booked === 0) {
-    showToast('✓ Diese Einkaufs-Artikel befinden sich bereits in deiner Vorratskammer!');
+  if (typeof openPantryConfirmModal === 'function') {
+    openPantryConfirmModal(candidates, 'Einkaufsliste');
+  } else {
+    await bookShoppingItemsArrayToPantry(candidates, true);
+    renderPantryTab();
   }
-  renderPantryTab();
 }
 
 function onPantryManualNameInput(val) {
@@ -21967,7 +22060,7 @@ function renderPantryTab() {
 
   if (autoBtn) {
     const on = state.autoTransferCheckedToPantry !== false;
-    autoBtn.textContent = on ? '🛒 Auto: AN' : '⏸ Auto: AUS';
+    autoBtn.textContent = on ? '🛒 Fragen: AN' : '⏸ Fragen: AUS';
     autoBtn.style.borderColor = on ? 'rgba(22,163,74,0.5)' : 'var(--border)';
     autoBtn.style.color = on ? 'var(--accent)' : 'var(--text-muted)';
   }
@@ -22064,7 +22157,7 @@ function renderPantryTab() {
             }
             ${
               unbookedOpen.length > 0
-                ? `<button type="button" class="pill-btn" style="font-size:10.5px; padding:4px 9px; font-weight:700;" onclick="bookShoppingItemsArrayToPantry(state.shoppingList.filter(x=>x && !x.checked), true).then(()=>renderPantryTab())">📥 Alle ${unbookedOpen.length} offenen übernehmen</button>`
+                ? `<button type="button" class="pill-btn" style="font-size:10.5px; padding:4px 9px; font-weight:700;" onclick="openPantryConfirmModal(state.shoppingList.filter(x=>x && !x.checked), 'Offene Einkäufe')">📥 ${unbookedOpen.length} offene prüfen</button>`
                 : ''
             }
           </div>
@@ -22382,54 +22475,54 @@ function renderPantryTab() {
             <div class="pantry-fill-bar ${fillClass}" style="width:${isEmpty ? 3 : pct}%;"></div>
           </div>
 
-          <!-- Schnell-Entnahme nach Packungseinheit / Standardmenge + freie Mengen-Abzugszeile -->
-          <div class="pantry-withdraw-box">
-            <div class="pantry-withdraw-pills">
-              <span style="font-size:10px; font-weight:800; color:var(--text-muted); margin-right:2px;">📤 Entnehmen:</span>
-              ${quickWithdrawButtons
-                .map(
-                  (qb) =>
-                    `<button type="button" class="pantry-withdraw-chip" ${isEmpty ? 'disabled' : ''} onclick="withdrawFromPantryItem('${escapeHtml(it.id)}', ${qb.amt}, '${escapeHtml(qb.unit)}')">${escapeHtml(qb.label)}</button>`
-                )
-                .join('')}
-            </div>
-            <div class="pantry-withdraw-custom-row">
-              <input
-                id="pantryWithdrawAmt-${escapeHtml(it.id)}"
-                type="number"
-                step="any"
-                min="0.1"
-                class="text-input pantry-withdraw-input"
-                placeholder="Eigene Menge..."
-                ${isEmpty ? 'disabled' : ''}
-                onkeydown="if(event.key==='Enter') submitCustomPantryWithdrawal('${escapeHtml(it.id)}')"
-              />
-              <select id="pantryWithdrawUnit-${escapeHtml(it.id)}" class="select-input pantry-withdraw-select" ${isEmpty ? 'disabled' : ''}>
-                ${unitOptionsHtml}
-              </select>
-              <button
-                type="button"
-                class="pill-btn pantry-withdraw-submit"
-                ${isEmpty ? 'disabled' : ''}
-                onclick="submitCustomPantryWithdrawal('${escapeHtml(it.id)}')"
-              >
-                − Abziehen
-              </button>
-            </div>
-          </div>
+          <!-- Aufklappbare Schnell-Entnahme (hält Karten ~50 % kompakter!) -->
+          ${
+            state.openPantryWithdrawId === it.id
+              ? `<div class="pantry-withdraw-box">
+                   <div class="pantry-withdraw-pills">
+                     <span style="font-size:10px; font-weight:800; color:var(--text-muted); margin-right:2px;">📤 Entnehmen:</span>
+                     ${quickWithdrawButtons
+                       .map(
+                         (qb) =>
+                           `<button type="button" class="pantry-withdraw-chip" ${isEmpty ? 'disabled' : ''} onclick="withdrawFromPantryItem('${escapeHtml(it.id)}', ${qb.amt}, '${escapeHtml(qb.unit)}')">${escapeHtml(qb.label)}</button>`
+                       )
+                       .join('')}
+                   </div>
+                   <div class="pantry-withdraw-custom-row">
+                     <input
+                       id="pantryWithdrawAmt-${escapeHtml(it.id)}"
+                       type="number"
+                       step="any"
+                       min="0.1"
+                       class="text-input pantry-withdraw-input"
+                       placeholder="Eigene Menge..."
+                       ${isEmpty ? 'disabled' : ''}
+                       onkeydown="if(event.key==='Enter') submitCustomPantryWithdrawal('${escapeHtml(it.id)}')"
+                     />
+                     <select id="pantryWithdrawUnit-${escapeHtml(it.id)}" class="select-input pantry-withdraw-select" ${isEmpty ? 'disabled' : ''}>
+                       ${unitOptionsHtml}
+                     </select>
+                     <button
+                       type="button"
+                       class="pill-btn pantry-withdraw-submit"
+                       ${isEmpty ? 'disabled' : ''}
+                       onclick="submitCustomPantryWithdrawal('${escapeHtml(it.id)}')"
+                     >
+                       − Abziehen
+                     </button>
+                   </div>
+                 </div>`
+              : ''
+          }
 
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; font-size:10.5px; color:var(--text-muted);">
-            <span>
-              ${
-                it.lastUsedRecipe
-                  ? `👨‍🍳 Zuletzt ${escapeHtml(it.lastDeductedText || '')} (${escapeHtml(it.lastUsedRecipe)})`
-                  : escapeHtml(it.category || 'Vorrat')
-              }
-            </span>
-            <div style="display:flex; gap:5px; align-items:center; margin-left:auto;">
-              <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px;" onclick="findRecipesForSinglePantryItem('${escapeHtml(it.name)}')" title="Passende Rezepte für diese Zutat finden">🍳 Rezept</button>
-              <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px;" onclick="refillPantryItemOnePackage('${escapeHtml(it.id)}')" title="Eine neue Packung nachfüllen">🔄 +1 Pack.</button>
-              <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px; ${isLow || isEmpty ? 'background:var(--primary); color:#fff; border:none; font-weight:800;' : ''}" onclick="reorderPantryItemToShoppingList('${escapeHtml(it.id)}')">🛒 Nachkaufen</button>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:5px; flex-wrap:wrap; font-size:10.5px; color:var(--text-muted); margin-top:4px;">
+            <button type="button" class="pill-btn" style="font-size:10px; padding:2px 8px; font-weight:800; ${state.openPantryWithdrawId === it.id ? 'background:var(--primary); color:#fff; border-color:var(--primary);' : ''}" onclick="togglePantryWithdrawBox('${escapeHtml(it.id)}')">
+              ${state.openPantryWithdrawId === it.id ? '▲ Entnehmen' : '− Entnehmen'}
+            </button>
+            <div style="display:flex; gap:4px; align-items:center; margin-left:auto;">
+              <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px;" onclick="findRecipesForSinglePantryItem('${escapeHtml(it.name)}')" title="Passende Rezepte für diese Zutat finden">🍳</button>
+              <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px;" onclick="refillPantryItemOnePackage('${escapeHtml(it.id)}')" title="Eine neue Packung nachfüllen">+1</button>
+              <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px; ${isLow || isEmpty ? 'background:var(--primary); color:#fff; border:none; font-weight:800;' : ''}" onclick="reorderPantryItemToShoppingList('${escapeHtml(it.id)}')">🛒</button>
               <button type="button" class="pill-btn" style="font-size:10px; padding:2px 6px; color:var(--danger);" onclick="deletePantryItem('${escapeHtml(it.id)}')" title="Aus Vorratskammer löschen">✕</button>
             </div>
           </div>
@@ -23032,6 +23125,8 @@ function renderShoppingBudgetComparisonCard() {
   const openItems = (state.shoppingList || []).filter((i) => i && !i.checked);
   if (openItems.length === 0) {
     el.innerHTML = '';
+    const sumLbl = document.getElementById('shoppingOptionsSummaryLabel');
+    if (sumLbl) sumLbl.textContent = '⚙️ Optionen, Budget & Rezept einfügen';
     return;
   }
 
@@ -23064,6 +23159,10 @@ function renderShoppingBudgetComparisonCard() {
     .sort((a, b) => a.projectedTotal - b.projectedTotal)
     .slice(0, 3);
 
+  const summaryLbl = document.getElementById('shoppingOptionsSummaryLabel');
+  if (summaryLbl) {
+    summaryLbl.textContent = `⚙️ Optionen, Budget (~${estTotal.toFixed(2).replace('.', ',')} €) & Rezept`;
+  }
   const budget = getWeeklyShoppingBudgetEuro();
   const pct = budget > 0 ? Math.min(100, Math.round((estTotal / budget) * 100)) : 0;
   const fillCls = budget > 0 && estTotal > budget ? 'budget-over' : budget > 0 && pct >= 85 ? 'budget-warn' : '';
@@ -23515,4 +23614,320 @@ function openYearReviewModal() {
 
 function closeYearReviewModal() {
   document.getElementById('yearReviewModal')?.classList.remove('open');
+}
+
+
+// ============================================================================
+// v64: VORRATSKAMMER-BESTÄTIGUNGSDIALOG, PRODUKT-FOTO-KI & KOMPAKTE UI-TOGGLES
+// ============================================================================
+
+state.pendingPantryConfirmItems = [];
+state.pendingPantryConfirmSource = 'Einkaufsliste';
+state.openPantryWithdrawId = null;
+
+function togglePantryWithdrawBox(pantryId) {
+  state.openPantryWithdrawId = state.openPantryWithdrawId === pantryId ? null : pantryId;
+  renderPantryTab();
+}
+
+function togglePantrySettingsBox() {
+  const box = document.getElementById('pantrySettingsBox');
+  if (!box) return;
+  box.style.display = box.style.display === 'none' || !box.style.display ? 'flex' : 'none';
+}
+
+function togglePantryManualAddDrawer() {
+  const drawer = document.getElementById('pantryManualAddDrawer');
+  const btn = document.getElementById('pantryManualAddToggleBtn');
+  if (!drawer) return;
+  const open = drawer.style.display !== 'none' && Boolean(drawer.style.display);
+  drawer.style.display = open ? 'none' : 'block';
+  if (btn) btn.textContent = open ? '＋ Manuell' : '▲ Manuell';
+  if (!open) {
+    setTimeout(() => document.getElementById('pantryAddName')?.focus(), 40);
+  }
+}
+
+function openPantryConfirmModal(items, sourceLabel = 'Einkaufsliste') {
+  const modal = document.getElementById('pantryConfirmModal');
+  const body = document.getElementById('pantryConfirmBody');
+  if (!modal || !body) return;
+
+  const list = Array.isArray(items) ? items.filter((it) => it && String(it.name || '').trim()) : [];
+  if (list.length === 0) return;
+
+  state.pendingPantryConfirmSource = sourceLabel || 'Einkaufsliste';
+  state.pendingPantryConfirmItems = list.map((it, idx) => {
+    const pkg = inferPantryPackageFromItem(it.name, it.spec || '', it.quantity || '', sourceLabel !== '📷 Produkt-Foto');
+    return {
+      selected: true,
+      shopId: it.id || ('cfm-' + Date.now() + '-' + idx),
+      name: pkg.cleanName || String(it.name || '').trim(),
+      amount: pkg.totalAmount,
+      unit: pkg.unit,
+      packageLabel: it.packageLabel || pkg.packageLabel,
+      category: it.category || pkg.category || 'Vorrat & Trocken',
+      icon: pkg.icon || '🥫',
+      pieceWeightG: pkg.pieceWeightG || 0,
+      imageUrl: it.imageUrl || '',
+      retailer: it.retailer || pkg.retailer || '',
+      price: it.price || '',
+      expiryDate: it.expiryDate || ''
+    };
+  });
+
+  renderPantryConfirmModalContent();
+  modal.classList.add('open');
+}
+
+function renderPantryConfirmModalContent() {
+  const body = document.getElementById('pantryConfirmBody');
+  if (!body) return;
+  const items = Array.isArray(state.pendingPantryConfirmItems) ? state.pendingPantryConfirmItems : [];
+  const src = state.pendingPantryConfirmSource || 'Einkaufsliste';
+  const selectedCount = items.filter((x) => x.selected).length;
+
+  body.innerHTML = `
+    <div class="section-card" style="padding:10px 12px; margin-bottom:10px; border-color:rgba(21,128,61,0.42);">
+      <div style="font-size:13px; font-weight:800; margin-bottom:3px;">
+        🥫 Soll${items.length === 1 ? ' dieser Artikel' : 'en diese Artikel'} in die Vorratskammer?
+      </div>
+      <div class="section-desc" style="margin-bottom:6px;">
+        Quelle: <strong>${escapeHtml(src)}</strong> · Nichts wird ohne deine Bestätigung gespeichert. Du kannst Name, Menge, Einheit &amp; MHD direkt anpassen:
+      </div>
+      ${
+        items.length > 1
+          ? `<div style="display:flex; gap:6px;">
+               <button type="button" class="pill-btn" style="font-size:10.5px; padding:3px 8px;" onclick="toggleAllPantryConfirmItems(true)">✓ Alle wählen</button>
+               <button type="button" class="pill-btn" style="font-size:10.5px; padding:3px 8px;" onclick="toggleAllPantryConfirmItems(false)">Keine</button>
+             </div>`
+          : ''
+      }
+    </div>
+    ${items
+      .map((it, idx) => {
+        const displayAmt = it.unit === 'ml' && it.amount >= 1000
+          ? Math.round((it.amount / 1000) * 100) / 100
+          : it.unit === 'g' && it.amount >= 1000
+            ? Math.round((it.amount / 1000) * 100) / 100
+            : it.amount;
+        const displayUnit = it.unit === 'ml' && it.amount >= 1000
+          ? 'l'
+          : it.unit === 'g' && it.amount >= 1000
+            ? 'kg'
+            : it.unit;
+
+        return `
+          <div class="pantry-confirm-row">
+            <div class="pantry-confirm-top">
+              <input type="checkbox" ${it.selected ? 'checked' : ''} style="width:19px; height:19px; accent-color:var(--primary); flex-shrink:0;" onchange="state.pendingPantryConfirmItems[${idx}].selected = this.checked" />
+              ${
+                it.imageUrl
+                  ? `<img src="${escapeHtml(it.imageUrl)}" alt="${escapeHtml(it.name)}" class="pantry-confirm-thumb" />`
+                  : `<span style="font-size:22px; flex-shrink:0;">${escapeHtml(it.icon || '🥫')}</span>`
+              }
+              <input type="text" class="text-input" style="flex:1; min-width:0; padding:6px 8px; font-size:12.5px; font-weight:700;" value="${escapeHtml(it.name)}" onchange="state.pendingPantryConfirmItems[${idx}].name = this.value" />
+            </div>
+            <div class="btn-row" style="gap:5px;">
+              <input id="pantryCfmAmt-${idx}" type="text" inputmode="decimal" class="text-input" style="width:74px; padding:5px 7px; font-size:12px; font-weight:800;" value="${escapeHtml(String(displayAmt).replace('.', ','))}" />
+              <select id="pantryCfmUnit-${idx}" class="select-input" style="width:70px; padding:5px 6px; font-size:12px;">
+                <option value="g" ${displayUnit === 'g' ? 'selected' : ''}>g</option>
+                <option value="kg" ${displayUnit === 'kg' ? 'selected' : ''}>kg</option>
+                <option value="ml" ${displayUnit === 'ml' ? 'selected' : ''}>ml</option>
+                <option value="l" ${displayUnit === 'l' ? 'selected' : ''}>L</option>
+                <option value="Stk." ${displayUnit === 'Stk.' ? 'selected' : ''}>Stk.</option>
+              </select>
+              <input id="pantryCfmExp-${idx}" type="date" class="text-input" style="flex:1; min-width:0; padding:5px 6px; font-size:11px;" value="${escapeHtml(it.expiryDate || '')}" title="Optionales MHD" />
+            </div>
+          </div>
+        `;
+      })
+      .join('')}
+    <div style="display:flex; flex-direction:column; gap:7px; margin-top:10px;">
+      <button type="button" class="btn btn-accent" onclick="confirmAndSavePendingPantryItems()">
+        ✅ ${selectedCount > 1 ? `Ausgewählte in Vorrat speichern` : 'Ja, in Vorratskammer speichern'}
+      </button>
+      <button type="button" class="btn btn-secondary" onclick="closePantryConfirmModal()">
+        ✕ Nicht in Vorrat speichern
+      </button>
+    </div>
+  `;
+}
+
+function toggleAllPantryConfirmItems(checked) {
+  (state.pendingPantryConfirmItems || []).forEach((it) => {
+    if (it) it.selected = Boolean(checked);
+  });
+  renderPantryConfirmModalContent();
+}
+
+function closePantryConfirmModal() {
+  state.pendingPantryConfirmItems = [];
+  document.getElementById('pantryConfirmModal')?.classList.remove('open');
+}
+
+async function confirmAndSavePendingPantryItems() {
+  const pending = Array.isArray(state.pendingPantryConfirmItems) ? state.pendingPantryConfirmItems : [];
+  const chosen = [];
+  pending.forEach((it, idx) => {
+    if (!it || !it.selected) return;
+    const rawName = String(it.name || '').trim();
+    if (!rawName) return;
+    const amtVal = parseFloat(String(document.getElementById(`pantryCfmAmt-${idx}`)?.value || it.amount || '1').replace(',', '.'));
+    const unitSel = String(document.getElementById(`pantryCfmUnit-${idx}`)?.value || it.unit || 'Stk.');
+    const expVal = String(document.getElementById(`pantryCfmExp-${idx}`)?.value || it.expiryDate || '').trim();
+
+    let totalAmount = isNaN(amtVal) || amtVal <= 0 ? (Number(it.amount) || 1) : amtVal;
+    let canonUnit = unitSel;
+    let prettyLabel = '';
+    if (unitSel === 'kg') {
+      totalAmount = Math.round(totalAmount * 1000 * 100) / 100;
+      canonUnit = 'g';
+      prettyLabel = `${String(amtVal).replace('.', ',')} kg Packung`;
+    } else if (unitSel === 'l') {
+      totalAmount = Math.round(totalAmount * 1000 * 100) / 100;
+      canonUnit = 'ml';
+      prettyLabel = `${String(amtVal).replace('.', ',')} L Vorrat`;
+    } else {
+      prettyLabel = `${String(Math.round(totalAmount * 10) / 10).replace('.', ',')} ${canonUnit}`;
+    }
+
+    chosen.push({ ...it, name: rawName, totalAmount, canonUnit, prettyLabel, expiryDate: expVal });
+  });
+
+  if (chosen.length === 0) {
+    closePantryConfirmModal();
+    showToast('Nichts in die Vorratskammer übernommen.');
+    return;
+  }
+
+  if (!Array.isArray(state.pantryItems)) state.pantryItems = [];
+  for (const item of chosen) {
+    const matchKey = normalizePantryFoodMatchKey(item.name);
+    const existing = state.pantryItems.find(
+      (p) => normalizePantryFoodMatchKey(p.name) === matchKey && p.unit === item.canonUnit
+    );
+    if (existing) {
+      existing.remainingAmount = Math.round(((Number(existing.remainingAmount) || 0) + item.totalAmount) * 100) / 100;
+      existing.totalAmount = Math.max(Number(existing.totalAmount) || 0, existing.remainingAmount);
+      existing.packageLabel = item.prettyLabel || existing.packageLabel;
+      if (item.expiryDate) existing.expiryDate = item.expiryDate;
+      if (item.imageUrl && !existing.imageUrl) existing.imageUrl = item.imageUrl;
+      if (!Array.isArray(existing.bookedShopIds)) existing.bookedShopIds = [];
+      if (item.shopId && !existing.bookedShopIds.includes(item.shopId)) {
+        existing.bookedShopIds.push(item.shopId);
+        existing.bookedShopIds = existing.bookedShopIds.slice(-40);
+      }
+      existing.updatedAt = Date.now();
+    } else {
+      state.pantryItems.unshift({
+        id: 'pan-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        name: item.name,
+        category: item.category || 'Vorrat & Trocken',
+        icon: item.icon || '🥫',
+        packageLabel: item.prettyLabel,
+        basePackageAmount: item.totalAmount,
+        totalAmount: item.totalAmount,
+        remainingAmount: item.totalAmount,
+        unit: item.canonUnit,
+        expiryDate: item.expiryDate || '',
+        pieceWeightG: item.pieceWeightG || 0,
+        imageUrl: item.imageUrl || '',
+        retailer: item.retailer || '',
+        price: item.price || '',
+        bookedShopIds: item.shopId ? [item.shopId] : [],
+        updatedAt: Date.now()
+      });
+    }
+  }
+
+  await savePantryState();
+  closePantryConfirmModal();
+  renderPantryTab();
+  showToast(`🥫 ${chosen.length} ${chosen.length === 1 ? 'Artikel' : 'Artikel'} bestätigt & in Vorratskammer gespeichert!`);
+}
+
+// --- PRODUKT-FOTO PER KAMERA / GALERIE -> KI ERKENNT ARTIKEL -> BESTÄTIGUNG ---
+async function handlePantryProductPhotoUpload(event) {
+  const file = event?.target?.files && event.target.files[0];
+  if (!file) return;
+  const modal = document.getElementById('pantryConfirmModal');
+  const body = document.getElementById('pantryConfirmBody');
+  if (!modal || !body) return;
+
+  modal.classList.add('open');
+  body.innerHTML = `<div class="section-card" style="text-align:center; padding:24px 14px;">⏳ KI erkennt Produkt, Packungsgröße &amp; MHD...</div>`;
+
+  try {
+    const rawDataUrl = await compressImageFileToDataUrl(file, 1100, 0.84);
+    const thumbDataUrl = await compressDataUrlForCloudSync(rawDataUrl, 480, 0.76);
+
+    let detected = {
+      name: '',
+      spec: '',
+      packageLabel: '',
+      category: 'Vorrat & Trocken',
+      expiryDate: ''
+    };
+
+    const hasAi = Boolean((state.household?.geminiKey || state.household?.backupAiKey || '').trim().length > 10);
+    if (hasAi && typeof callVisionAiForJson === 'function') {
+      const prompt =
+        'Erkenne das fotografierte Lebensmittel- oder Getränke-Produkt für eine deutsche Vorratskammer. ' +
+        'Lies Produktname (+ Marke falls klar erkennbar), Packungsgröße/Menge, Einheit (g, kg, ml, l oder Stk.), Kategorie und – falls sichtbar – das MHD (YYYY-MM-DD). ' +
+        'Antworte NUR als JSON: {"name": "Marke + Produktname", "amount": 500, "unit": "g", "packageLabel": "500 g Packung", "category": "Vorrat & Trocken|Obst & Gemüse|Kühlregal & Frische|Öle, Dosen & Gewürze", "expiryDate": ""}';
+      const aiData = await callVisionAiForJson(rawDataUrl, prompt);
+      if (aiData && aiData.name) {
+        detected.name = String(aiData.name).trim();
+        const aAmt = Number(aiData.amount);
+        const aUnit = String(aiData.unit || '').trim();
+        if (aAmt > 0 && aUnit) {
+          detected.spec = `${aAmt} ${aUnit}`;
+        }
+        detected.packageLabel = String(aiData.packageLabel || '').trim();
+        detected.category = String(aiData.category || 'Vorrat & Trocken').trim();
+        detected.expiryDate = /^\d{4}-\d{2}-\d{2}$/.test(String(aiData.expiryDate || '').trim())
+          ? String(aiData.expiryDate).trim()
+          : '';
+      }
+    }
+
+    if (!detected.name && typeof runBrowserOcrFallback === 'function') {
+      try {
+        const ocrTxt = await runBrowserOcrFallback(rawDataUrl, () => {});
+        const cleanLines = String(ocrTxt || '')
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => l.length >= 3);
+        if (cleanLines.length > 0) {
+          detected.name = cleanLines.slice(0, 2).join(' ').slice(0, 50);
+          const metricM = ocrTxt.match(/(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l)\b/i);
+          if (metricM) detected.spec = `${metricM[1]} ${metricM[2]}`;
+        }
+      } catch (_) {}
+    }
+
+    if (!detected.name) {
+      detected.name = 'Neues Produkt (Name prüfen)';
+    }
+
+    openPantryConfirmModal(
+      [
+        {
+          id: 'prod-cam-' + Date.now(),
+          name: detected.name,
+          spec: detected.spec,
+          packageLabel: detected.packageLabel,
+          category: detected.category,
+          expiryDate: detected.expiryDate,
+          imageUrl: thumbDataUrl
+        }
+      ],
+      '📷 Produkt-Foto'
+    );
+  } catch (_) {
+    body.innerHTML = `<div class="section-card" style="text-align:center; padding:18px;">⚠️ Produkt-Foto konnte nicht verarbeitet werden. Bitte erneut versuchen.</div>`;
+  } finally {
+    if (event.target) event.target.value = '';
+  }
 }

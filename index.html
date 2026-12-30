@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="KochTresor" />
   <title>KochTresor – Gemeinsame Rezepte & Koch-App</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=63" />
+  <link rel="stylesheet" href="./styles.css?v=64" />
 </head>
 <body class="theme-light">
   <div id="toast" class="toast">Gespeichert!</div>
@@ -26,7 +26,7 @@
             <span id="statusText" class="brand-status-text">Synchronisiert</span>
             <button id="headerVersionBtn" type="button" class="version-changelog-pill" onclick="openAppUpdatesPage()" title="Alle App-Updates &amp; Neuerungen auf einer Seite nachlesen">
               <span id="headerVersionUnreadDot" class="version-unread-dot" style="display:none;"></span>
-              <span id="headerVersionText">📋 v63</span>
+              <span id="headerVersionText">📋 v64</span>
             </button>
           </div>
         </div>
@@ -60,9 +60,9 @@
         <!-- Heute im Wochenplan Schnell-Banner -->
         <div id="todayPlanQuickBanner" style="display:none;"></div>
 
-        <!-- Aufgeräumte Such- & Aktionsleiste (auf allen Smartphone-Breiten ohne Text-Abschnitt) -->
-        <div class="search-box home-search-toolbar">
-          <div class="home-search-input-wrap">
+        <!-- Aufgeräumte 1-Zeilen-Suche + 1 kompakte Aktionszeile -->
+        <div class="search-box home-search-toolbar" style="flex-wrap:nowrap;">
+          <div class="home-search-input-wrap" style="flex:1; min-width:0;">
             <span class="search-icon">🔍</span>
             <input
               id="homeSearchInput"
@@ -73,44 +73,27 @@
               onkeydown="if(event.key==='Enter' && this.value.trim()) searchOnlineFromHome()"
             />
           </div>
-          <div class="home-search-actions">
-            <button
-              id="toggleFridgeBarBtn"
-              class="pill-btn"
-              style="border-radius:11px; padding:7px 9px; font-weight:700; border-color:rgba(59,130,246,0.45); color:#93c5fd;"
-              onclick="toggleFridgeFilterBar()"
-              title="Was ist im Kühlschrank? Zutaten-Filter ein-/ausblenden"
-            >
-              🧊 Vorrat
-            </button>
-            <button
-              id="toggleDiscoveryBtn"
-              class="pill-btn"
-              style="border-radius:11px; padding:7px 9px; font-weight:700; border-color:rgba(234,88,12,0.45); color:#fdba74;"
-              onclick="toggleHomeDiscoveryCollapsed()"
-              title="Was kochen wir heute? & Spar-Ideen ein-/ausblenden"
-            >
-              🎲 Idee
-            </button>
-            <button class="pill-btn" style="background:var(--primary); color:#fff; border:none; border-radius:11px; padding:7px 10px; font-weight:700;" onclick="searchOnlineFromHome()" title="Online nach neuen Rezepten suchen">
-              🔎 Online
-            </button>
-          </div>
+          <button class="pill-btn" style="background:var(--primary); color:#fff; border:none; border-radius:11px; padding:7px 11px; font-weight:800; white-space:nowrap; flex-shrink:0;" onclick="searchOnlineFromHome()" title="Online nach neuen Rezepten suchen">
+            🔎 Online
+          </button>
         </div>
 
-        <!-- Schnell-Aktionsleiste: Gemeinsam Swipen & Kühlschrank-KI (passt einzeilig auf jedes Smartphone-Display!) -->
-        <div class="home-quick-strip">
+        <div class="home-quick-strip home-quick-strip-4">
           <button type="button" class="home-quick-pill swipe-accent" onclick="openSwipeVoteModal()">
             <span>💑</span>
             <span>Swipen</span>
           </button>
-          <button type="button" class="home-quick-pill" onclick="triggerQuickAddAction('fridge-photo')">
-            <span>📷</span>
-            <span>Kühlschrank-KI</span>
+          <button type="button" id="toggleFridgeBarBtn" class="home-quick-pill" onclick="toggleFridgeFilterBar()" title="Kühlschrank-Filter & Foto-KI">
+            <span>🧊</span>
+            <span>Vorrat-KI</span>
+          </button>
+          <button type="button" id="toggleDiscoveryBtn" class="home-quick-pill" onclick="toggleHomeDiscoveryCollapsed()" title="Was kochen wir heute?">
+            <span>🎲</span>
+            <span>Idee</span>
           </button>
           <button type="button" class="home-quick-pill" onclick="openQuickAddSheet()">
             <span>＋</span>
-            <span>Neu / Import</span>
+            <span>Neu</span>
           </button>
         </div>
 
@@ -166,9 +149,9 @@
           <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px;">
             <span style="font-size:11px; font-weight:800; color:var(--text-muted); letter-spacing:0.3px;">📂 KATEGORIEN</span>
             <div class="view-mode-switcher" id="recipeViewModeSwitcher">
-              <button class="view-mode-btn active" data-vmode="grid" onclick="setRecipeViewMode('grid')" title="Übersichtliches 2-Spalten-Raster">🔲 Kacheln</button>
-              <button class="view-mode-btn" data-vmode="carousel" onclick="setRecipeViewMode('carousel')" title="Horizontal scrollbare Kategorie-Karussells">🗂️ Karussell</button>
-              <button class="view-mode-btn" data-vmode="list" onclick="setRecipeViewMode('list')" title="Platzsparende Schnell-Liste">📋 Liste</button>
+              <button class="view-mode-btn active" data-vmode="grid" onclick="setRecipeViewMode('grid')" title="2-Spalten-Raster" aria-label="Raster">🔲</button>
+              <button class="view-mode-btn" data-vmode="carousel" onclick="setRecipeViewMode('carousel')" title="Kategorie-Karussells" aria-label="Karussell">🗂️</button>
+              <button class="view-mode-btn" data-vmode="list" onclick="setRecipeViewMode('list')" title="Schnell-Liste" aria-label="Liste">📋</button>
             </div>
           </div>
           <div id="categoryChips" class="chip-row" style="margin-bottom:0;"></div>
@@ -433,26 +416,29 @@
         </div>
       </section>
 
-      <!-- TAB 3: GEMEINSAMER WOCHENPLANER (AUFGERÄUMT & EINKLAPPBAR) -->
+      <!-- TAB 3: GEMEINSAMER WOCHENPLANER (MO-SO SOFORT OBEN, WERKZEUGE GEBÜNDELT) -->
       <section id="tab-planner" class="tab-view">
-        <div class="section-card" style="padding:12px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+        <div class="section-card" style="padding:11px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-bottom:7px;">
             <div>
-              <div class="section-title" style="margin-bottom:1px;">📅 Gemeinsamer Wochenplan</div>
-              <div style="font-size:11px; color:var(--text-muted);">Synchron · Mo–So kompakt auf einen Blick</div>
+              <div class="section-title" style="margin-bottom:0; font-size:14.5px;">📅 Wochenplan</div>
             </div>
             <div style="display:flex; align-items:center; gap:5px;">
               <div class="view-mode-switcher" id="plannerCompactSwitcher">
-                <button type="button" class="view-mode-btn active" data-pmode="compact" onclick="setPlannerViewMode('compact')" title="Alle 7 Wochentage Mo–So kompakt auf einem Bildschirm">📋 Mo–So</button>
-                <button type="button" class="view-mode-btn" data-pmode="cards" onclick="setPlannerViewMode('cards')" title="Ausführliche Tages-Karten">🖼️ Karten</button>
+                <button type="button" class="view-mode-btn active" data-pmode="compact" onclick="setPlannerViewMode('compact')" title="Alle 7 Wochentage Mo–So kompakt">📋 Mo–So</button>
+                <button type="button" class="view-mode-btn" data-pmode="cards" onclick="setPlannerViewMode('cards')" title="Ausführliche Tages-Karten">🖼️</button>
               </div>
-              <button type="button" class="pill-btn" style="font-size:10.5px; padding:4px 8px; color:#93c5fd; border-color:rgba(59,130,246,0.4);" onclick="togglePlannerToolsDrawer()">
-                ✨ <span id="plannerToolsArrow">▼ KI/Suche</span>
+              <button type="button" class="pill-btn" style="font-size:10.5px; padding:4px 8px; color:var(--primary-light); border-color:rgba(224,90,30,0.42); font-weight:800;" onclick="togglePlannerToolsDrawer()">
+                ✨ <span id="plannerToolsArrow">Werkzeuge ▼</span>
               </button>
             </div>
           </div>
 
-          <div id="plannerToolsBody" style="display:none;">
+          <div id="plannerToolsBody" style="display:none; padding:9px; margin-bottom:9px; border-radius:12px; background:var(--bg-elevated); border:1px solid var(--border);">
+            <div class="btn-row" style="gap:6px; margin-bottom:8px;">
+              <button type="button" class="pill-btn" style="flex:1; justify-content:center; padding:6px 8px; font-size:11px; font-weight:700;" onclick="openMultiTimerModal()">⏱ Multi-Timer</button>
+              <button type="button" class="pill-btn" style="flex:1; justify-content:center; padding:6px 8px; font-size:11px; font-weight:700; color:var(--accent); border-color:rgba(21,128,61,0.42);" onclick="openLeftoverPlannerModal()">♻️ Resteverwertung</button>
+            </div>
             <div style="margin-bottom:8px;">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
                 <span style="font-size:11px; font-weight:700; color:var(--text-muted);">📆 Tage für KI-Planung wählen:</span>
@@ -461,48 +447,50 @@
               <div id="aiWeekPlanDayChips" style="display:grid; grid-template-columns:repeat(7, 1fr); gap:4px;"></div>
             </div>
             <div class="btn-row" style="margin-bottom:8px;">
-              <button id="aiWeekPlanBtn" class="btn btn-accent" style="font-size:12px; padding:10px 8px;" onclick="generateAiWeekPlan()">
+              <button id="aiWeekPlanBtn" class="btn btn-accent" style="font-size:12px; padding:9px 8px;" onclick="generateAiWeekPlan()">
                 ✨ KI-Wochenplan erstellen
               </button>
-              <button class="btn btn-secondary" style="width:auto; font-size:12px; padding:10px 10px;" onclick="autoFillWeekPlan()" title="Ausgewählte Tage zufällig aus Sammlung füllen">
-                🎲 Zufall
+              <button class="btn btn-secondary" style="width:auto; font-size:12px; padding:9px 10px;" onclick="autoFillWeekPlan()" title="Ausgewählte Tage zufällig aus Sammlung füllen">
+                🎲
               </button>
-              <button class="btn btn-secondary" style="width:auto; font-size:12px; padding:10px 10px;" onclick="clearWeekPlan()" title="Wochenplan leeren">
+              <button class="btn btn-secondary" style="width:auto; font-size:12px; padding:9px 10px;" onclick="clearWeekPlan()" title="Wochenplan leeren">
                 🗑
               </button>
             </div>
             <div id="aiWeekPlanHint" style="display:none; font-size:11.5px; color:#6ee7b7; margin-bottom:8px; padding:7px 10px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:10px;"></div>
 
-            <!-- Direkte Online-Rezeptsuche im Wochenplaner (inkl. Schlagwörter wie gesund & eiweißreich) -->
-            <div style="background:rgba(15,23,42,0.75); border:1px solid var(--border); border-radius:12px; padding:9px 10px; margin-bottom:10px;">
-              <div style="font-size:11.5px; font-weight:800; color:#93c5fd; margin-bottom:6px;">🔎 Online-Rezept direkt für den Wochenplan suchen</div>
-              <div class="btn-row" style="gap:6px; margin-bottom:6px;">
-                <input id="plannerOnlineSearchInput" type="text" class="text-input" style="padding:8px 10px; font-size:13px;" placeholder="z.B. gesund, eiweißreich, Lasagne, Lachs..." onkeydown="if(event.key==='Enter') executePlannerOnlineSearch()" />
-                <button id="plannerOnlineSearchBtn" type="button" class="btn btn-primary" style="width:auto; padding:0 12px; font-size:12px; white-space:nowrap;" onclick="executePlannerOnlineSearch()">🔍 Suchen</button>
+            <!-- Direkte Online-Rezeptsuche im Wochenplaner -->
+            <div style="background:rgba(15,23,42,0.75); border:1px solid var(--border); border-radius:11px; padding:8px 9px;">
+              <div style="font-size:11.5px; font-weight:800; color:#93c5fd; margin-bottom:5px;">🔎 Online-Rezept für den Wochenplan</div>
+              <div class="btn-row" style="gap:6px; margin-bottom:5px;">
+                <input id="plannerOnlineSearchInput" type="text" class="text-input" style="padding:7px 9px; font-size:12.5px;" placeholder="z.B. gesund, eiweißreich, Lasagne..." onkeydown="if(event.key==='Enter') executePlannerOnlineSearch()" />
+                <button id="plannerOnlineSearchBtn" type="button" class="btn btn-primary" style="width:auto; padding:0 11px; font-size:11.5px; white-space:nowrap;" onclick="executePlannerOnlineSearch()">🔍</button>
               </div>
               <div class="chip-row" style="margin-bottom:2px;">
-                <button type="button" class="chip" style="font-size:10.5px; padding:4px 9px;" onclick="quickSearchSmartKeyword('Eiweißreich', 'planner')">💪 Eiweißreich</button>
-                <button type="button" class="chip" style="font-size:10.5px; padding:4px 9px;" onclick="quickSearchSmartKeyword('Gesund', 'planner')">🥗 Gesund</button>
-                <button type="button" class="chip" style="font-size:10.5px; padding:4px 9px;" onclick="quickSearchSmartKeyword('Kalorienarm', 'planner')">🔥 Kalorienarm</button>
-                <button type="button" class="chip" style="font-size:10.5px; padding:4px 9px;" onclick="quickSearchSmartKeyword('Low Carb', 'planner')">🥑 Low Carb</button>
-                <button type="button" class="chip" style="font-size:10.5px; padding:4px 9px;" onclick="quickSearchSmartKeyword('Schnell 20 Min', 'planner')">⚡ Schnell</button>
-                <button type="button" class="chip" style="font-size:10.5px; padding:4px 9px;" onclick="quickSearchSmartKeyword('Vegetarisch', 'planner')">🥦 Veggie</button>
+                <button type="button" class="chip" style="font-size:10.5px; padding:3px 8px;" onclick="quickSearchSmartKeyword('Eiweißreich', 'planner')">💪 Eiweißreich</button>
+                <button type="button" class="chip" style="font-size:10.5px; padding:3px 8px;" onclick="quickSearchSmartKeyword('Gesund', 'planner')">🥗 Gesund</button>
+                <button type="button" class="chip" style="font-size:10.5px; padding:3px 8px;" onclick="quickSearchSmartKeyword('Kalorienarm', 'planner')">🔥 Kalorienarm</button>
+                <button type="button" class="chip" style="font-size:10.5px; padding:3px 8px;" onclick="quickSearchSmartKeyword('Low Carb', 'planner')">🥑 Low Carb</button>
+                <button type="button" class="chip" style="font-size:10.5px; padding:3px 8px;" onclick="quickSearchSmartKeyword('Schnell 20 Min', 'planner')">⚡ Schnell</button>
+                <button type="button" class="chip" style="font-size:10.5px; padding:3px 8px;" onclick="quickSearchSmartKeyword('Vegetarisch', 'planner')">🥦 Veggie</button>
               </div>
               <div id="plannerOnlineResultsBox" style="margin-top:6px;"></div>
             </div>
           </div>
 
-            <button class="btn btn-primary" style="margin-bottom:10px; padding:10px 12px; font-size:13px;" onclick="addWholeWeekToShoppingList()">
-            🛒 Alle Wochen-Zutaten auf Einkaufsliste setzen
+          <button class="btn btn-primary" style="margin-bottom:8px; padding:9px 12px; font-size:12.5px;" onclick="addWholeWeekToShoppingList()">
+            🛒 Woche auf Einkaufsliste setzen
           </button>
-          <div class="btn-row" style="gap:6px; margin-bottom:10px;">
-            <button type="button" class="pill-btn" style="flex:1; justify-content:center; padding:7px 9px; font-size:11.5px; font-weight:700;" onclick="openMultiTimerModal()">⏱ Multi-Gericht-Timer</button>
-            <button type="button" class="pill-btn" style="flex:1; justify-content:center; padding:7px 9px; font-size:11.5px; font-weight:700; color:var(--accent); border-color:rgba(21,128,61,0.42);" onclick="openLeftoverPlannerModal()">♻️ Resteverwertung</button>
-          </div>
-          <div id="weekSavingsTrafficLight"></div>
-          <div id="plannerVotingBox"></div>
-          <div id="weekNutritionSummary"></div>
+
+          <!-- Mo-So direkt oben sichtbar! -->
           <div id="weekPlanContainer"></div>
+
+          <!-- Spar-Ampel, Abstimmung & Nährwerte übersichtlich darunter -->
+          <div style="margin-top:10px; display:flex; flex-direction:column; gap:8px;">
+            <div id="weekSavingsTrafficLight"></div>
+            <div id="plannerVotingBox"></div>
+            <div id="weekNutritionSummary"></div>
+          </div>
         </div>
       </section>
 
@@ -579,81 +567,84 @@
           </div>
         </div>
 
-        <!-- Übersichtliche Modus-Wahl oben im Angebote-Tab -->
+        <!-- 3 klare Unter-Reiter im Angebote-Tab -->
         <div id="offersViewModeBar" class="sub-seg-bar">
-          <button class="sub-seg-btn active" data-omode="all" onclick="setOffersViewMode('all')">🏷️ Alle & Prospekte</button>
-          <button class="sub-seg-btn" data-omode="brochures-grid" onclick="setOffersViewMode('brochures-grid')">📖 12 Prospekte (Kacheln)</button>
-          <button class="sub-seg-btn" data-omode="shopping" onclick="setOffersViewMode('shopping')">🛒 Zum Einkauf</button>
-          <button class="sub-seg-btn" data-omode="recipes" onclick="setOffersViewMode('recipes')">🍲 Zu Rezepten</button>
+          <button class="sub-seg-btn active" data-omode="brochures-grid" onclick="setOffersViewMode('brochures-grid')">📖 Prospekte</button>
+          <button class="sub-seg-btn" data-omode="deals" onclick="setOffersViewMode('deals')">🏷️ Deals</button>
+          <button class="sub-seg-btn" data-omode="shopping" onclick="setOffersViewMode('shopping')">🍲 Passend</button>
         </div>
 
-        <!-- 1. KAUFDA PROSPEKTE ALLER 12 HÄNDLER (2-Spalten-Raster als übersichtlicher Standard!) -->
-        <div id="brochuresSectionCard" class="section-card" style="padding:12px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+        <!-- 1. KAUFDA PROSPEKTE (2-Spalten-Raster) -->
+        <div id="brochuresSectionCard" class="section-card" style="padding:11px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:7px;">
             <div>
-              <div class="section-title" style="margin-bottom:2px; font-size:14px;">
-                📰 Aktuelle Wochenprospekte (12 Händler)
+              <div class="section-title" style="margin-bottom:1px; font-size:13.5px;">
+                📰 Wochenprospekte
               </div>
-              <div id="brochuresSubDesc" style="font-size:11px; color:var(--text-muted);">
-                Tippe auf ein Prospekt zum scharfen Durchblättern aller Seiten · Sonntags automatisch aktualisiert
+              <div id="brochuresSubDesc" style="font-size:10.5px; color:var(--text-muted);">
+                Tippen zum Blättern &amp; Artikel-Markieren
               </div>
             </div>
             <div class="view-mode-switcher" id="brochureLayoutSwitcher">
-              <button type="button" class="view-mode-btn active" data-blayout="grid" onclick="setBrochureShelfLayout('grid')" title="2-Spalten Kachel-Ansicht">🔲 Kacheln</button>
-              <button type="button" class="view-mode-btn" data-blayout="carousel" onclick="setBrochureShelfLayout('carousel')" title="Horizontal wischbares Karussell">🗂️ Reihe</button>
+              <button type="button" class="view-mode-btn active" data-blayout="grid" onclick="setBrochureShelfLayout('grid')" title="2-Spalten Kacheln">🔲</button>
+              <button type="button" class="view-mode-btn" data-blayout="carousel" onclick="setBrochureShelfLayout('carousel')" title="Karussell">🗂️</button>
             </div>
           </div>
           <div id="brochuresCarousel" class="brochure-grid-shelf"></div>
         </div>
 
-        <!-- 2. KOMPAKTE SUCHE & HÄNDLER-FILTER -->
-        <div class="section-card" style="padding:12px;">
-          <div class="btn-row" style="margin-bottom:8px;">
+        <!-- 2. KOMPAKTE DEALS-SUCHE & EINKLAPPBARE FILTER / KI-SPARREZEPT -->
+        <div id="offersDealsFilterCard" class="section-card" style="padding:10px 11px;">
+          <div class="btn-row" style="margin-bottom:7px;">
             <input
               id="offerSearchInput"
               type="text"
               class="text-input"
-              style="padding:9px 12px; font-size:13.5px;"
-              placeholder="Angebot oder Zutat suchen (z.B. Butter)..."
+              style="padding:8px 10px; font-size:13px;"
+              placeholder="Angebot suchen (z.B. Butter)..."
               oninput="onOfferSearchInputDebounced()"
               onkeydown="if(event.key==='Enter') executeLiveOfferSearch()"
             />
-            <button id="offerLiveSearchBtn" class="btn btn-accent" style="width:auto; padding:0 14px; font-size:13px; white-space:nowrap;" onclick="executeLiveOfferSearch()">
+            <button id="offerLiveSearchBtn" class="btn btn-accent" style="width:auto; padding:0 12px; font-size:12.5px; white-space:nowrap;" onclick="executeLiveOfferSearch()">
               🔍 Live
             </button>
           </div>
 
-          <!-- Horizontal wischbare Zutaten-Schnellsuche (volle Breite) -->
-          <div id="offerIngredientChips" class="chip-row" style="margin-bottom:7px;">
-            <button class="chip" onclick="quickFetchIngredientOffers('Hackfleisch')">🥩 Hackfleisch</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Hähnchen')">🍗 Hähnchen</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Lachs')">🐟 Lachs</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Butter')">🧈 Butter</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Nudeln')">🍝 Nudeln</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Tomaten')">🍅 Tomaten</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Käse')">🧀 Käse</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Frischkäse')">🥣 Frischkäse</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Milch')">🥛 Milch</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Sahne')">🥛 Sahne</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Kartoffeln')">🥔 Kartoffeln</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Olivenöl')">🫒 Olivenöl</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Eier')">🥚 Eier</button>
-            <button class="chip" onclick="quickFetchIngredientOffers('Zwiebeln')">🧅 Zwiebeln</button>
-          </div>
+          <div id="offerRetailerChips" class="chip-row" style="margin-bottom:6px;"></div>
 
-          <!-- Horizontal wischbarer Händler-Filter (volle Breite) -->
-          <div id="offerRetailerChips" class="chip-row" style="margin-bottom:0;"></div>
-        </div>
-
-        <!-- KI-Sparrezept aus aktuellen Bobinger Angeboten -->
-        <div class="section-card" style="padding:10px 12px; margin-bottom:10px; border-color:rgba(16,185,129,0.35); background:rgba(16,185,129,0.08);">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-            <div style="font-size:12px; font-weight:700; color:#6ee7b7;">🍳 Was koche ich günstig aus den Angeboten?</div>
-            <button id="aiOfferRecipeBtn" type="button" class="pill-btn" style="background:rgba(16,185,129,0.22); border-color:rgba(16,185,129,0.55); color:#6ee7b7; font-size:11px; padding:5px 10px;" onclick="generateAiOfferRecipe()">
-              ✨ KI-Sparrezept erstellen
-            </button>
-          </div>
-          <div id="aiOfferRecipeBox" style="display:none; margin-top:8px;"></div>
+          <details class="compact-tools-drawer">
+            <summary class="compact-tools-summary">
+              <span>🔍 Zutaten-Filter &amp; KI-Sparrezept</span>
+              <span style="font-size:10px; opacity:0.75;">▼</span>
+            </summary>
+            <div style="padding-top:8px; display:flex; flex-direction:column; gap:8px;">
+              <div id="offerIngredientChips" class="chip-row" style="margin-bottom:0;">
+                <button class="chip" onclick="quickFetchIngredientOffers('Hackfleisch')">🥩 Hackfleisch</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Hähnchen')">🍗 Hähnchen</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Lachs')">🐟 Lachs</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Butter')">🧈 Butter</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Nudeln')">🍝 Nudeln</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Tomaten')">🍅 Tomaten</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Käse')">🧀 Käse</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Frischkäse')">🥣 Frischkäse</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Milch')">🥛 Milch</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Sahne')">🥛 Sahne</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Kartoffeln')">🥔 Kartoffeln</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Olivenöl')">🫒 Olivenöl</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Eier')">🥚 Eier</button>
+                <button class="chip" onclick="quickFetchIngredientOffers('Zwiebeln')">🧅 Zwiebeln</button>
+              </div>
+              <div style="padding:8px 9px; border-radius:10px; border:1px solid rgba(16,185,129,0.35); background:rgba(16,185,129,0.08);">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                  <div style="font-size:11.5px; font-weight:700; color:#6ee7b7;">🍳 Günstiges Gericht aus Angeboten?</div>
+                  <button id="aiOfferRecipeBtn" type="button" class="pill-btn" style="background:rgba(16,185,129,0.22); border-color:rgba(16,185,129,0.55); color:#6ee7b7; font-size:10.5px; padding:4px 9px;" onclick="generateAiOfferRecipe()">
+                    ✨ KI-Sparrezept
+                  </button>
+                </div>
+                <div id="aiOfferRecipeBox" style="display:none; margin-top:7px;"></div>
+              </div>
+            </div>
+          </details>
         </div>
 
         <!-- Zusammenfassung passender Angebote für Einkaufsliste & Wochenplan -->
@@ -677,10 +668,11 @@
 
           <details class="compact-tools-drawer" style="margin-top:7px;">
             <summary class="compact-tools-summary">
-              <span>⚙️ Laufroute, Bündeln &amp; Rezept-Zutaten einfügen</span>
+              <span id="shoppingOptionsSummaryLabel">⚙️ Optionen, Budget &amp; Rezept einfügen</span>
               <span style="font-size:10px; opacity:0.75;">▼</span>
             </summary>
             <div style="padding-top:8px; display:flex; flex-direction:column; gap:8px;">
+              <div id="shoppingBudgetComparisonCard"></div>
               <div style="display:flex; gap:5px; flex-wrap:wrap;">
                 <button id="toggleAisleSortBtn" class="pill-btn" onclick="toggleShoppingAisleSort()" title="Sortiert offene Artikel automatisch nach Supermarkt-Abteilungen">
                   🏪 Laufroute: AN
@@ -715,76 +707,77 @@
 
         <div id="shoppingPantryChoiceBanner"></div>
         <div id="shoppingPantrySkipBanner"></div>
-        <div id="shoppingBudgetComparisonCard"></div>
         <div id="shoppingSavingsBanner"></div>
 
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin:6px 2px 8px;">
-          <span style="font-size:12.5px; font-weight:800;">Aktuelle Einkaufsliste</span>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin:4px 2px 7px;">
+          <span style="font-size:12.5px; font-weight:800;">Einkaufsliste</span>
           <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
-            <button class="pill-btn" style="background:var(--bring); color:#fff; border:none; font-size:11px; padding:4px 9px;" onclick="exportShoppingListToBring()">📲 Bring!</button>
-            <button id="shopBookToPantryBtn" class="pill-btn" style="font-size:11px; padding:4px 8px; border-color:rgba(21,128,61,0.45); color:var(--accent); font-weight:800;" onclick="bookCheckedShoppingItemsToPantry(true)" title="Abgehakte Artikel mit Packungsgröße in die Vorratskammer buchen">🥫 In Vorrat</button>
-            <button class="pill-btn" style="font-size:11px; padding:4px 8px;" onclick="clearCheckedShoppingItems()">✓ Erledigte</button>
-            <button class="pill-btn" style="color:#fca5a5; border-color:rgba(239,68,68,0.35); font-size:11px; padding:4px 8px;" onclick="clearAllShoppingItems()">🗑</button>
+            <button class="pill-btn" style="background:var(--bring); color:#fff; border:none; font-size:11px; padding:5px 10px; font-weight:800;" onclick="exportShoppingListToBring()">📲 Bring!</button>
+            <button id="shopBookToPantryBtn" class="pill-btn" style="font-size:11px; padding:5px 8px; border-color:rgba(21,128,61,0.45); color:var(--accent); font-weight:800;" onclick="bookCheckedShoppingItemsToPantry(true)" title="Artikel nach Bestätigung in die Vorratskammer buchen">🥫 Vorrat</button>
+            <button class="pill-btn" style="font-size:11px; padding:5px 8px;" onclick="clearCheckedShoppingItems()" title="Erledigte entfernen">✓</button>
+            <button class="pill-btn" style="color:#fca5a5; border-color:rgba(239,68,68,0.35); font-size:11px; padding:5px 8px;" onclick="clearAllShoppingItems()" title="Liste leeren">🗑</button>
           </div>
         </div>
 
         <div id="shoppingListContainer"></div>
-
-        <!-- Bring! App Synchronisation unterhalb der aktuellen Einkaufsliste -->
-        <div id="bringSyncCardSection" class="section-card" style="margin-top:12px; padding:11px 12px; background:rgba(0,133,111,0.12); border-color:rgba(0,133,111,0.35);">
-          <div class="section-title" style="color:#34d399; font-size:13.5px;">🛒 Bring! App Synchronisation (inkl. Artikelbilder)</div>
-          <div class="section-desc" style="margin-bottom:8px;">
-            Überträgt alle offenen Artikel &amp; Mengen – auf Wunsch per <strong>Direkt-Konto-Sync inklusive der ausgeschnittenen Prospekt-Bilder</strong> auf jede Bring!-Kachel:
-          </div>
-          <div class="btn-row">
-            <button class="btn btn-bring" style="padding:10px 12px; font-size:13px;" onclick="exportShoppingListToBring()">
-              📲 Alle offenen Artikel (+ Bilder) zu Bring! senden
-            </button>
-          </div>
-        </div>
       </section>
 
-      <!-- TAB 5b: VORRATSKAMMER (PACKUNGSGRÖSSEN AUS EINKAUF & AUTOMATISCHER ABZUG BEIM KOCHEN) -->
+      <!-- TAB 5b: VORRATSKAMMER (KOMPAKT, PRODUKT-FOTO-KI & BESTÄTIGUNG) -->
       <section id="tab-pantry" class="tab-view">
         <div id="pantryOptInPromptBox"></div>
-        <div class="section-card" style="padding:10px 12px; margin-bottom:8px;">
+        <div class="section-card" style="padding:10px 11px; margin-bottom:8px;">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
-            <div>
-              <div class="section-title" style="margin-bottom:1px;">🥫 Unsere Vorratskammer</div>
-              <div style="font-size:11px; color:var(--text-muted);">Packungsgrößen · Mengen-Abzug beim Kochen &amp; Einkaufs-Check</div>
+            <div class="section-title" style="margin-bottom:0; font-size:14.5px;">🥫 Vorratskammer</div>
+            <div style="display:flex; gap:4px; align-items:center;">
+              <button type="button" class="pill-btn" style="font-size:10.5px; padding:4px 8px; color:var(--accent); border-color:rgba(21,128,61,0.42); font-weight:800;" onclick="openLeftoverPlannerModal()" title="Resteverwertungs-Vorschläge öffnen">♻️ Reste</button>
+              <button type="button" class="pill-btn" style="font-size:10px; padding:4px 7px; color:var(--text-muted);" onclick="togglePantrySettingsBox()" title="Optionen für Vorratskammer anzeigen">⚙️</button>
             </div>
-            <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap;">
-              <button id="pantryAutoFromShopBtn" type="button" class="pill-btn" style="font-size:10px; padding:4px 8px;" onclick="toggleAutoTransferCheckedToPantry()" title="Abgehakte Artikel im Einkauf automatisch mit Packungsgröße in die Vorratskammer buchen">
-                🛒 Auto: AN
-              </button>
-              <button id="pantrySkipShopInTabBtn" type="button" class="pill-btn" style="font-size:10px; padding:4px 8px;" onclick="togglePantryStockSkipOnShopAdd()" title="Ausreichend vorrätige Zutaten beim Setzen auf die Einkaufsliste überspringen">
-                ✓ Einkauf-Check: AN
-              </button>
-              <button type="button" class="pill-btn" style="font-size:10px; padding:4px 7px; color:var(--text-muted);" onclick="setPantryModuleEnabled(false, true)" title="Vorratskammer-Reiter ausblenden (jederzeit im Familien-Konto oder Einkauf wieder aktivierbar)">
-                ✕ Ausblenden
-              </button>
-            </div>
+          </div>
+
+          <div id="pantrySettingsBox" style="display:none; gap:5px; flex-wrap:wrap; margin-bottom:7px; padding:7px; border-radius:9px; background:var(--bg-elevated); border:1px solid var(--border);">
+            <button id="pantryAutoFromShopBtn" type="button" class="pill-btn" style="font-size:10px; padding:4px 8px;" onclick="toggleAutoTransferCheckedToPantry()" title="Nach dem Abhaken im Einkauf fragen, ob Artikel in den Vorrat sollen">
+              🛒 Fragen: AN
+            </button>
+            <button id="pantrySkipShopInTabBtn" type="button" class="pill-btn" style="font-size:10px; padding:4px 8px;" onclick="togglePantryStockSkipOnShopAdd()" title="Ausreichend vorrätige Zutaten beim Setzen auf die Einkaufsliste überspringen">
+              ✓ Einkauf-Check: AN
+            </button>
+            <button type="button" class="pill-btn" style="font-size:10px; padding:4px 7px; color:var(--text-muted);" onclick="setPantryModuleEnabled(false, true)">
+              ✕ Reiter ausblenden
+            </button>
           </div>
 
           <div id="pantryStatsBar" class="pantry-summary-strip"></div>
           <div id="pantryExpiringBanner"></div>
-          <div class="btn-row" style="gap:5px; margin-bottom:6px; flex-wrap:wrap;">
-            <label class="pill-btn" style="flex:1; justify-content:center; font-size:11px; padding:6px 9px; border-color:rgba(59,130,246,0.45); color:#93c5fd; font-weight:800; cursor:pointer; white-space:nowrap;" title="Kassenbon fotografieren oder aus der Galerie wählen – KI erkennt gekaufte Artikel inkl. Mengen & Preisen">
-              🧾 Kassenbon-Foto
+
+          <!-- 3 übersichtliche Haupt-Aktionen -->
+          <div class="btn-row" style="gap:5px; margin-bottom:4px;">
+            <label class="pill-btn" style="flex:1.15; justify-content:center; font-size:11px; padding:7px 8px; background:rgba(224,90,30,0.14); border-color:rgba(224,90,30,0.45); color:var(--primary-light); font-weight:800; cursor:pointer; white-space:nowrap;" title="Produkt direkt mit der Kamera fotografieren – KI erkennt Name, Größe & MHD">
+              📷 Produkt-Foto
+              <input id="pantryProductPhotoInput" type="file" accept="image/*" capture="environment" style="display:none;" onchange="handlePantryProductPhotoUpload(event)" />
+            </label>
+            <label class="pill-btn" style="flex:1; justify-content:center; font-size:11px; padding:7px 8px; border-color:rgba(59,130,246,0.45); color:#93c5fd; font-weight:800; cursor:pointer; white-space:nowrap;" title="Kassenbon fotografieren – KI liest alle Artikel aus">
+              🧾 Kassenbon
               <input id="pantryReceiptFileInput" type="file" accept="image/*" style="display:none;" onchange="handleReceiptPhotoUpload(event)" />
             </label>
-            <button type="button" class="pill-btn" style="flex:1; justify-content:center; font-size:11px; padding:6px 9px; border-color:rgba(21,128,61,0.45); color:var(--accent); font-weight:800; white-space:nowrap;" onclick="openLeftoverPlannerModal()" title="Gerichte vorschlagen, die bald ablaufende oder angebrochene Vorräte zuerst aufbrauchen">
-              ♻️ Resteverwertung
+            <button type="button" id="pantryManualAddToggleBtn" class="pill-btn" style="flex:0.95; justify-content:center; font-size:11px; padding:7px 8px; font-weight:800; white-space:nowrap;" onclick="togglePantryManualAddDrawer()">
+              ＋ Manuell
             </button>
           </div>
+
           <div id="pantryFromShoppingBanner"></div>
           <div id="pantryUndoDeductionBanner"></div>
 
-          <!-- Manuell Lebensmittel mit Packungsgröße hinzufügen -->
-          <div style="background:var(--bg-elevated); border:1px solid var(--border); border-radius:11px; padding:8px 10px; margin-top:4px;">
-            <div style="font-size:11.5px; font-weight:800; margin-bottom:6px; display:flex; align-items:center; justify-content:space-between;">
-              <span>＋ Artikel manuell in Vorratskammer legen</span>
-              <span id="pantryAutoPkgHint" style="font-size:10.5px; color:var(--accent); font-weight:800;"></span>
+          <!-- Einklappbares Manuell-Hinzufügen-Formular -->
+          <div id="pantryManualAddDrawer" style="display:none; background:var(--bg-elevated); border:1px solid var(--border); border-radius:11px; padding:8px 10px; margin-top:6px;">
+            <div style="font-size:11.5px; font-weight:800; margin-bottom:6px; display:flex; align-items:center; justify-content:space-between; gap:6px;">
+              <span>＋ Artikel manuell anlegen</span>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span id="pantryAutoPkgHint" style="font-size:10.5px; color:var(--accent); font-weight:800;"></span>
+                <label class="pill-btn" style="font-size:10px; padding:2px 6px; cursor:pointer;" title="Produktbild aus der Galerie wählen">
+                  🖼️ Galerie
+                  <input id="pantryProductGalleryInput" type="file" accept="image/*" style="display:none;" onchange="handlePantryProductPhotoUpload(event)" />
+                </label>
+              </div>
             </div>
             <div class="btn-row" style="gap:5px; margin-bottom:6px;">
               <input
@@ -883,7 +876,7 @@
       <section id="tab-household" class="tab-view">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
           <button type="button" class="pill-btn" onclick="switchTab('recipes')">← Zu Rezepten</button>
-          <button type="button" class="pill-btn" style="border-color:rgba(224,90,30,0.45); color:var(--primary-light); font-weight:800;" onclick="openAppUpdatesPage()">📋 Alle App-Updates (v63) →</button>
+          <button type="button" class="pill-btn" style="border-color:rgba(224,90,30,0.45); color:var(--primary-light); font-weight:800;" onclick="openAppUpdatesPage()">📋 Alle App-Updates (v64) →</button>
         </div>
 
         <div id="householdPantrySettingCard" class="section-card" style="border-color:rgba(21,128,61,0.42);"></div>
@@ -994,7 +987,7 @@
         <div class="section-card" style="border-color:rgba(224,90,30,0.42);">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
             <div class="section-title" style="margin-bottom:0;">🆕 Was ist neu in KochTresor?</div>
-            <span id="updatesCurrentVersionBadge" class="validity-pill valid-active">Aktuell: v63</span>
+            <span id="updatesCurrentVersionBadge" class="validity-pill valid-active">Aktuell: v64</span>
           </div>
           <div class="section-desc" style="margin-bottom:9px;">
             Hier findest du <strong>alle App-Updates, neuen Funktionen, Design-Anpassungen und Fehlerbehebungen</strong> dauerhaft gesammelt auf einer eigenen Seite zum Nachlesen.
@@ -1329,8 +1322,18 @@
       </div>
       <div id="yearReviewBody" class="modal-body"></div>
     </div>
+
+    <!-- MODAL 11: v64 VORRATSKAMMER-BESTÄTIGUNG & PRODUKT-FOTO-KI -->
+    <div id="pantryConfirmModal" class="modal-overlay" style="z-index:98;">
+      <div class="modal-header">
+        <button class="pill-btn" onclick="closePantryConfirmModal()">✕ Abbrechen</button>
+        <span style="font-weight:800; font-size:13.5px;">🥫 In Vorratskammer?</span>
+        <span style="width:52px;"></span>
+      </div>
+      <div id="pantryConfirmBody" class="modal-body"></div>
+    </div>
   </div>
 
-  <script src="./app.js?v=63"></script>
+  <script src="./app.js?v=64"></script>
 </body>
 </html>

@@ -4007,6 +4007,44 @@ body.theme-light .pantry-manual-edit-box {
   border-color: rgba(224, 90, 30, 0.45);
 }
 
+/* v64: Kompaktere Schnell-Aktionsleiste & Bestätigungs-Dialog */
+.home-quick-strip-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.home-quick-strip-4 .home-quick-pill {
+  padding: 6px 4px;
+  font-size: 11px;
+  justify-content: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+.pantry-confirm-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  margin-bottom: 7px;
+}
+.pantry-confirm-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pantry-confirm-thumb {
+  width: 42px;
+  height: 42px;
+  border-radius: 9px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+}
+
 /* ============================================================================
    v63: MHD-BADGES, BUDGET-VERGLEICH, ALLERGIE-WARNUNGEN, ERSATZ-TIPPS & TIMELINE
    ============================================================================ */
