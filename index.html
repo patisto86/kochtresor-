@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="KochTresor" />
   <title>KochTresor – Gemeinsame Rezepte & Koch-App</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=64" />
+  <link rel="stylesheet" href="./styles.css?v=65" />
 </head>
 <body class="theme-light">
   <div id="toast" class="toast">Gespeichert!</div>
@@ -26,7 +26,7 @@
             <span id="statusText" class="brand-status-text">Synchronisiert</span>
             <button id="headerVersionBtn" type="button" class="version-changelog-pill" onclick="openAppUpdatesPage()" title="Alle App-Updates &amp; Neuerungen auf einer Seite nachlesen">
               <span id="headerVersionUnreadDot" class="version-unread-dot" style="display:none;"></span>
-              <span id="headerVersionText">📋 v64</span>
+              <span id="headerVersionText">📋 v65</span>
             </button>
           </div>
         </div>
@@ -43,6 +43,9 @@
         </button>
         <button class="pill-btn header-pill-btn" onclick="pullHouseholdCloudState(true)" title="Jetzt synchronisieren">
           <span>🔄</span>
+        </button>
+        <button id="headerQuickHelpBtn" type="button" class="pill-btn header-pill-btn" onclick="openTabQuickHelpModal()" title="Kurzhilfe für diesen Bereich anzeigen" aria-label="Kurzhilfe">
+          <span style="font-weight:900;">?</span>
         </button>
         <button id="headerHouseholdBtn" class="pill-btn header-pill-btn header-avatar-btn" onclick="switchTab('household')" title="Familien-Konto, Mitbenutzer & Einstellungen öffnen">
           <span id="headerHouseholdInitials">P·D</span>
@@ -656,13 +659,15 @@
 
       <!-- TAB 5: EINKAUFSLISTE & BRING! APP (KOMPAKT & MODERN) -->
       <section id="tab-shopping" class="tab-view">
-        <!-- Kompakte Sofort-Eingabe + Sprache + Bring!-Schnellknopf ganz oben -->
-        <div class="section-card" style="padding:9px 11px; margin-bottom:8px;">
-          <div class="btn-row" style="gap:6px;">
-            <input id="manualShopName" type="text" class="text-input" placeholder="＋ Artikel (z.B. Milch, Butter)..." style="flex:2; padding:8px 10px; font-size:13px;" onkeydown="if(event.key==='Enter') addManualShopItem()" />
-            <input id="manualShopSpec" type="text" class="text-input" placeholder="Menge" style="flex:0.85; min-width:60px; padding:8px 8px; font-size:13px;" onkeydown="if(event.key==='Enter') addManualShopItem()" />
-            <button id="shopVoiceBtn" type="button" class="btn btn-secondary" style="width:auto; padding:0 10px;" onclick="startShoppingVoiceDictation()" title="Spracheingabe: z.B. 'Milch, zwei Packungen Butter und Bananen'">🎤</button>
-            <button class="btn btn-primary" style="width:auto; padding:0 13px;" onclick="addManualShopItem()">＋</button>
+        <div id="supermarketModeBar" style="display:none;"></div>
+        <!-- Kompakte Sofort-Eingabe + Sprache + Barcode + Bring!-Schnellknopf ganz oben -->
+        <div class="section-card shopping-quickadd-card" style="padding:9px 11px; margin-bottom:8px;">
+          <div class="btn-row" style="gap:5px;">
+            <input id="manualShopName" type="text" class="text-input" placeholder="＋ Artikel (z.B. Milch, Butter)..." style="flex:2; min-width:0; padding:8px 10px; font-size:13px;" onkeydown="if(event.key==='Enter') addManualShopItem()" />
+            <input id="manualShopSpec" type="text" class="text-input" placeholder="Menge" style="flex:0.75; min-width:52px; padding:8px 7px; font-size:13px;" onkeydown="if(event.key==='Enter') addManualShopItem()" />
+            <button type="button" class="btn btn-secondary" style="width:auto; padding:0 9px;" onclick="openBarcodeScannerModal('shopping')" title="Barcode / EAN scannen und direkt auf die Einkaufsliste setzen">📊</button>
+            <button id="shopVoiceBtn" type="button" class="btn btn-secondary" style="width:auto; padding:0 9px;" onclick="startShoppingVoiceDictation()" title="Spracheingabe: z.B. 'Milch, zwei Packungen Butter und Bananen'">🎤</button>
+            <button class="btn btn-primary" style="width:auto; padding:0 12px;" onclick="addManualShopItem()">＋</button>
           </div>
           <div id="shopVoiceStatusHint" style="display:none; font-size:11px; font-weight:700; color:var(--primary); margin-top:5px;"></div>
 
@@ -709,16 +714,18 @@
         <div id="shoppingPantrySkipBanner"></div>
         <div id="shoppingSavingsBanner"></div>
 
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin:4px 2px 7px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:5px; flex-wrap:wrap; margin:4px 2px 7px;">
           <span style="font-size:12.5px; font-weight:800;">Einkaufsliste</span>
-          <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
-            <button class="pill-btn" style="background:var(--bring); color:#fff; border:none; font-size:11px; padding:5px 10px; font-weight:800;" onclick="exportShoppingListToBring()">📲 Bring!</button>
-            <button id="shopBookToPantryBtn" class="pill-btn" style="font-size:11px; padding:5px 8px; border-color:rgba(21,128,61,0.45); color:var(--accent); font-weight:800;" onclick="bookCheckedShoppingItemsToPantry(true)" title="Artikel nach Bestätigung in die Vorratskammer buchen">🥫 Vorrat</button>
-            <button class="pill-btn" style="font-size:11px; padding:5px 8px;" onclick="clearCheckedShoppingItems()" title="Erledigte entfernen">✓</button>
-            <button class="pill-btn" style="color:#fca5a5; border-color:rgba(239,68,68,0.35); font-size:11px; padding:5px 8px;" onclick="clearAllShoppingItems()" title="Liste leeren">🗑</button>
+          <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap;">
+            <button id="supermarketModeToggleBtn" type="button" class="pill-btn" style="font-size:10.5px; padding:5px 8px; font-weight:800;" onclick="toggleSupermarketMode()" title="Große Schrift, große Checkboxen & Display bleibt beim Einkaufen an">🛒 Einkaufs-Modus</button>
+            <button class="pill-btn" style="background:var(--bring); color:#fff; border:none; font-size:10.5px; padding:5px 9px; font-weight:800;" onclick="exportShoppingListToBring()">📲 Bring!</button>
+            <button id="shopBookToPantryBtn" class="pill-btn" style="font-size:10.5px; padding:5px 7px; border-color:rgba(21,128,61,0.45); color:var(--accent); font-weight:800;" onclick="bookCheckedShoppingItemsToPantry(true)" title="Artikel nach Bestätigung in die Vorratskammer buchen">🥫</button>
+            <button class="pill-btn" style="font-size:10.5px; padding:5px 7px;" onclick="clearCheckedShoppingItems()" title="Erledigte entfernen">✓</button>
+            <button class="pill-btn" style="color:#fca5a5; border-color:rgba(239,68,68,0.35); font-size:10.5px; padding:5px 7px;" onclick="clearAllShoppingItems()" title="Liste leeren">🗑</button>
           </div>
         </div>
 
+        <div id="shoppingSyncQueueBanner"></div>
         <div id="shoppingListContainer"></div>
       </section>
 
@@ -749,17 +756,20 @@
           <div id="pantryStatsBar" class="pantry-summary-strip"></div>
           <div id="pantryExpiringBanner"></div>
 
-          <!-- 3 übersichtliche Haupt-Aktionen -->
-          <div class="btn-row" style="gap:5px; margin-bottom:4px;">
-            <label class="pill-btn" style="flex:1.15; justify-content:center; font-size:11px; padding:7px 8px; background:rgba(224,90,30,0.14); border-color:rgba(224,90,30,0.45); color:var(--primary-light); font-weight:800; cursor:pointer; white-space:nowrap;" title="Produkt direkt mit der Kamera fotografieren – KI erkennt Name, Größe & MHD">
-              📷 Produkt-Foto
+          <!-- 4 übersichtliche Haupt-Aktionen -->
+          <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:5px; margin-bottom:4px;">
+            <label class="pill-btn" style="justify-content:center; font-size:10.5px; padding:7px 4px; background:rgba(224,90,30,0.14); border-color:rgba(224,90,30,0.45); color:var(--primary-light); font-weight:800; cursor:pointer; white-space:nowrap;" title="Produkt direkt mit der Kamera fotografieren – KI erkennt Name, Größe & MHD">
+              📷 Foto
               <input id="pantryProductPhotoInput" type="file" accept="image/*" capture="environment" style="display:none;" onchange="handlePantryProductPhotoUpload(event)" />
             </label>
-            <label class="pill-btn" style="flex:1; justify-content:center; font-size:11px; padding:7px 8px; border-color:rgba(59,130,246,0.45); color:#93c5fd; font-weight:800; cursor:pointer; white-space:nowrap;" title="Kassenbon fotografieren – KI liest alle Artikel aus">
-              🧾 Kassenbon
+            <button type="button" class="pill-btn" style="justify-content:center; font-size:10.5px; padding:7px 4px; border-color:rgba(16,185,129,0.48); color:#6ee7b7; font-weight:800; white-space:nowrap;" onclick="openBarcodeScannerModal('pantry')" title="EAN-Barcode scannen oder eingeben (OpenFoodFacts)">
+              📊 Barcode
+            </button>
+            <label class="pill-btn" style="justify-content:center; font-size:10.5px; padding:7px 4px; border-color:rgba(59,130,246,0.45); color:#93c5fd; font-weight:800; cursor:pointer; white-space:nowrap;" title="Kassenbon fotografieren – KI liest alle Artikel aus">
+              🧾 Bon
               <input id="pantryReceiptFileInput" type="file" accept="image/*" style="display:none;" onchange="handleReceiptPhotoUpload(event)" />
             </label>
-            <button type="button" id="pantryManualAddToggleBtn" class="pill-btn" style="flex:0.95; justify-content:center; font-size:11px; padding:7px 8px; font-weight:800; white-space:nowrap;" onclick="togglePantryManualAddDrawer()">
+            <button type="button" id="pantryManualAddToggleBtn" class="pill-btn" style="justify-content:center; font-size:10.5px; padding:7px 4px; font-weight:800; white-space:nowrap;" onclick="togglePantryManualAddDrawer()">
               ＋ Manuell
             </button>
           </div>
@@ -876,11 +886,12 @@
       <section id="tab-household" class="tab-view">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
           <button type="button" class="pill-btn" onclick="switchTab('recipes')">← Zu Rezepten</button>
-          <button type="button" class="pill-btn" style="border-color:rgba(224,90,30,0.45); color:var(--primary-light); font-weight:800;" onclick="openAppUpdatesPage()">📋 Alle App-Updates (v64) →</button>
+          <button type="button" class="pill-btn" style="border-color:rgba(224,90,30,0.45); color:var(--primary-light); font-weight:800;" onclick="openAppUpdatesPage()">📋 Alle App-Updates (v65) →</button>
         </div>
 
         <div id="householdPantrySettingCard" class="section-card" style="border-color:rgba(21,128,61,0.42);"></div>
         <div id="householdDietPrefsCard" class="section-card" style="border-color:rgba(147,51,234,0.38);"></div>
+        <div id="householdCleanupCard" class="section-card" style="border-color:rgba(59,130,246,0.38);"></div>
 
         <div id="supabaseSecurityQuickFixCard" class="section-card" style="border-color:rgba(224,90,30,0.45);">
           <div class="section-title">🛡️ Supabase-Warnungen (`SECURITY DEFINER` &amp; `RLS`) auf 0 setzen</div>
@@ -987,7 +998,7 @@
         <div class="section-card" style="border-color:rgba(224,90,30,0.42);">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
             <div class="section-title" style="margin-bottom:0;">🆕 Was ist neu in KochTresor?</div>
-            <span id="updatesCurrentVersionBadge" class="validity-pill valid-active">Aktuell: v64</span>
+            <span id="updatesCurrentVersionBadge" class="validity-pill valid-active">Aktuell: v65</span>
           </div>
           <div class="section-desc" style="margin-bottom:9px;">
             Hier findest du <strong>alle App-Updates, neuen Funktionen, Design-Anpassungen und Fehlerbehebungen</strong> dauerhaft gesammelt auf einer eigenen Seite zum Nachlesen.
@@ -1332,8 +1343,28 @@
       </div>
       <div id="pantryConfirmBody" class="modal-body"></div>
     </div>
+
+    <!-- MODAL 12: v65 BARCODE-SCANNER (EAN / OpenFoodFacts) -->
+    <div id="barcodeScannerModal" class="modal-overlay" style="z-index:98;">
+      <div class="modal-header">
+        <button class="pill-btn" onclick="closeBarcodeScannerModal()">✕ Schließen</button>
+        <span id="barcodeScannerHeaderTitle" style="font-weight:800; font-size:13.5px;">📊 Barcode-Scanner</span>
+        <span style="width:52px;"></span>
+      </div>
+      <div id="barcodeScannerBody" class="modal-body"></div>
+    </div>
+
+    <!-- MODAL 13: v65 KONTEXT-KURZHILFE PRO REITER -->
+    <div id="tabHelpModal" class="modal-overlay" style="z-index:99;">
+      <div class="modal-header">
+        <button class="pill-btn" onclick="closeTabQuickHelpModal()">✕ Fertig</button>
+        <span id="tabHelpHeaderTitle" style="font-weight:800; font-size:13.5px;">❓ Kurzhilfe</span>
+        <span style="width:52px;"></span>
+      </div>
+      <div id="tabHelpBody" class="modal-body"></div>
+    </div>
   </div>
 
-  <script src="./app.js?v=64"></script>
+  <script src="./app.js?v=65"></script>
 </body>
 </html>

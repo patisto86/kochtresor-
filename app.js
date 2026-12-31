@@ -1204,7 +1204,11 @@ window.addEventListener('DOMContentLoaded', async () => {
     setTimeout(() => autoHealSavedAvatarRecipeImages(), 350);
   }
   initRealtimeSync();
-  autoRefreshBrochuresIfNeeded();
+  // v65: Prospekte erst bei Bedarf beim ersten Wechsel in den Angebote-Tab laden (verhindert CORS- & Traffic-Spam beim Start)
+  if (state.activeTab === 'offers' && !state._brochuresTriggeredInSession) {
+    state._brochuresTriggeredInSession = true;
+    autoRefreshBrochuresIfNeeded();
+  }
   if (joinedHouseholdFromLink || isSupabaseSyncConfigured()) {
     pullHouseholdCloudState(joinedHouseholdFromLink);
   }
@@ -1220,24 +1224,50 @@ function updateOnlineStatus() {
       ? `${state.household.code || 'FAMILIE'}`
       : `Offline (${state.recipes.length})`;
   }
+  if (typeof updateOfflineSyncQueueUi === 'function') updateOfflineSyncQueueUi();
 }
 
 let toastHideTimer = null;
 let toastClearTimer = null;
+let _activeToastUndoFn = null;
 
-function showToast(msg) {
+function triggerActiveToastUndo() {
+  const fn = _activeToastUndoFn;
+  _activeToastUndoFn = null;
+  const t = document.getElementById('toast');
+  if (t) {
+    t.classList.remove('show', 'has-undo');
+    if (toastHideTimer) clearTimeout(toastHideTimer);
+  }
+  if (typeof fn === 'function') {
+    try { fn(); } catch (_) {}
+  }
+}
+
+function showToast(msg, undoCallback = null, durationMs = null) {
   const t = document.getElementById('toast');
   if (!t) return;
   if (toastHideTimer) clearTimeout(toastHideTimer);
   if (toastClearTimer) clearTimeout(toastClearTimer);
-  t.textContent = msg;
+  _activeToastUndoFn = typeof undoCallback === 'function' ? undoCallback : null;
+
+  if (_activeToastUndoFn) {
+    t.classList.add('has-undo');
+    t.innerHTML = `<span>${escapeHtml(String(msg || ''))}</span><button type="button" class="toast-undo-btn" onclick="triggerActiveToastUndo()">↩️ Rückgängig</button>`;
+  } else {
+    t.classList.remove('has-undo');
+    t.textContent = String(msg || '');
+  }
+
   t.classList.add('show');
+  const waitMs = Number(durationMs) > 0 ? Number(durationMs) : (_activeToastUndoFn ? 5200 : 2600);
   toastHideTimer = setTimeout(() => {
-    t.classList.remove('show');
+    t.classList.remove('show', 'has-undo');
+    _activeToastUndoFn = null;
     toastClearTimer = setTimeout(() => {
       if (!t.classList.contains('show')) t.textContent = '';
     }, 280);
-  }, 2600);
+  }, waitMs);
 }
 
 function initPullToRefresh() {
@@ -1717,6 +1747,15 @@ function switchTab(tabId, fromBackNavigation = false) {
   if (tabId === 'updates' && typeof markAppUpdatesReadAndRender === 'function') {
     markAppUpdatesReadAndRender();
   }
+  if (tabId === 'offers' && !state._brochuresTriggeredInSession) {
+    state._brochuresTriggeredInSession = true;
+    setTimeout(() => {
+      if (typeof autoRefreshBrochuresIfNeeded === 'function') autoRefreshBrochuresIfNeeded();
+    }, 120);
+  }
+  if (tabId !== 'shopping' && state.supermarketModeActive) {
+    toggleSupermarketMode(false);
+  }
 
   if (!fromBackNavigation && state.activeTab !== tabId) {
     if (!Array.isArray(state.tabHistory)) state.tabHistory = ['recipes'];
@@ -1805,16 +1844,26 @@ function renderTodayPlanQuickBanner() {
   const dayNames = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
   const todayName = dayNames[new Date().getDay()];
   const plannedId = state.weekPlan && state.weekPlan[todayName];
-  if (!plannedId) {
-    banner.style.display = 'none';
-    banner.innerHTML = '';
-    return;
-  }
   const allRecs = getAllSelectableRecipesForPlanner();
-  const rec = allRecs.find((r) => r.id === plannedId);
-  if (!rec) {
-    banner.style.display = 'none';
-    banner.innerHTML = '';
+  const rec = plannedId ? allRecs.find((r) => r.id === plannedId) : null;
+
+  if (!plannedId || !rec) {
+    if (state.todayEmptyCardDismissed) {
+      banner.style.display = 'none';
+      banner.innerHTML = '';
+      return;
+    }
+    banner.style.display = 'block';
+    banner.innerHTML = `
+      <div class="today-empty-strip">
+        <span style="min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">📅 Heute noch nichts geplant</span>
+        <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
+          <button type="button" class="pill-btn" style="font-size:10px; padding:3px 7px; font-weight:800; color:var(--primary-light);" onclick="setCategory('Schnell-25')">⚡ ≤ 25 Min</button>
+          <button type="button" class="pill-btn" style="font-size:10px; padding:3px 7px; font-weight:800; color:var(--accent);" onclick="openLeftoverPlannerModal()">♻️ Reste</button>
+          <button type="button" class="pill-btn" style="font-size:10px; padding:2px 6px; color:var(--text-muted);" onclick="dismissTodayEmptyCard()" title="Hinweis ausblenden">✕</button>
+        </div>
+      </div>
+    `;
     return;
   }
   const todayPortions = getWeekDayPortions(todayName, rec);
@@ -1828,11 +1877,14 @@ function renderTodayPlanQuickBanner() {
           <div style="font-size:12.5px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(rec.title)}</div>
         </div>
       </div>
-      <div style="display:flex; gap:5px; flex-shrink:0;">
-        <button class="pill-btn" style="font-size:11px; padding:5px 8px; border-color:rgba(21,128,61,0.45); color:var(--accent); font-weight:800;" onclick="markRecipeCookedToday('${escapeHtml(rec.id)}', ${todayPortions})" title="Als heute gekocht markieren &amp; Mengen aus Vorratskammer abziehen">
-          ✅ Gekocht
+      <div style="display:flex; gap:4px; flex-shrink:0;">
+        <button class="pill-btn" style="font-size:10.5px; padding:5px 7px; font-weight:800;" onclick="addPlannedDayToShoppingList('${todayName}', event)" title="Zutaten für heute auf die Einkaufsliste setzen">
+          🛒 Zutaten
         </button>
-        <button class="pill-btn" style="background:var(--primary); color:#fff; border:none; font-size:11px; padding:5px 9px;" onclick="state.activeScalePortions=${todayPortions}; startCookMode('${escapeHtml(rec.id)}', ${todayPortions})">
+        <button class="pill-btn" style="font-size:10.5px; padding:5px 7px; border-color:rgba(21,128,61,0.45); color:var(--accent); font-weight:800;" onclick="markRecipeCookedToday('${escapeHtml(rec.id)}', ${todayPortions})" title="Als heute gekocht markieren &amp; Mengen aus Vorratskammer abziehen">
+          ✅
+        </button>
+        <button class="pill-btn" style="background:var(--primary); color:#fff; border:none; font-size:10.5px; padding:5px 8px;" onclick="state.activeScalePortions=${todayPortions}; startCookMode('${escapeHtml(rec.id)}', ${todayPortions})">
           🔥 Kochen
         </button>
       </div>
@@ -2034,6 +2086,9 @@ function renderCategoryChips() {
   const favCount = (state.recipes || []).filter((r) => r.isFavorite).length;
   const videoCount = (state.recipes || []).filter((r) => r.hasOfflineVideo).length;
   const notCookedLongCount = (state.recipes || []).filter((r) => !r.lastCookedAt || (Date.now() - r.lastCookedAt) >= 28 * 86400000).length;
+  const quick25Count = (state.recipes || []).filter((r) => (Number(r.prepTime) || 0) > 0 && Number(r.prepTime) <= 25).length;
+  const recentIds = typeof loadRecentlyViewedRecipeIds === 'function' ? loadRecentlyViewedRecipeIds() : [];
+  const recentCount = recentIds.filter((rid) => (state.recipes || []).some((r) => r.id === rid)).length;
   const activeDietPrefs = typeof getHouseholdDietPrefs === 'function' ? getHouseholdDietPrefs() : [];
   const dietSafeCount = activeDietPrefs.length > 0
     ? (state.recipes || []).filter((r) => detectRecipeAllergenFlags(r).length === 0).length
@@ -2041,6 +2096,8 @@ function renderCategoryChips() {
 
   const chips = [
     { id: 'Alle', label: `📚 Alle (${(state.recipes || []).length})` },
+    { id: 'Schnell-25', label: `⚡ ≤ 25 Min (${quick25Count})` },
+    ...(recentCount > 0 ? [{ id: 'Zuletzt', label: `🕒 Zuletzt (${recentCount})` }] : []),
     { id: 'Favoriten', label: `❤️ Favoriten (${favCount})` },
     ...(activeDietPrefs.length > 0 ? [{ id: 'Verträglich', label: `🛡️ Verträglich (${dietSafeCount})` }] : []),
     { id: 'Lange-nicht-gekocht', label: `🕰️ Lange nicht gekocht (${notCookedLongCount})` },
@@ -2144,16 +2201,21 @@ function renderRecipes() {
   const q = state.searchQuery.toLowerCase().trim();
   const fridgeTerms = parseFridgeSearchTerms(state.fridgeQuery);
 
+  const recentIdsForFilter = typeof loadRecentlyViewedRecipeIds === 'function' ? loadRecentlyViewedRecipeIds() : [];
   const filtered = state.recipes.filter((r) => {
     const rCat = r.category || detectRecipeCategory(r.title, r.ingredients, r.tags);
     if (state.filterCategory !== 'Alle') {
       if (state.filterCategory === 'Favoriten' && !r.isFavorite) return false;
       if (state.filterCategory === 'Offline-Video' && !r.hasOfflineVideo) return false;
+      if (state.filterCategory === 'Schnell-25' && !((Number(r.prepTime) || 0) > 0 && Number(r.prepTime) <= 25)) return false;
+      if (state.filterCategory === 'Zuletzt' && !recentIdsForFilter.includes(r.id)) return false;
       if (state.filterCategory === 'Verträglich' && typeof detectRecipeAllergenFlags === 'function' && detectRecipeAllergenFlags(r).length > 0) return false;
       if (state.filterCategory === 'Lange-nicht-gekocht' && r.lastCookedAt && (Date.now() - r.lastCookedAt) < 28 * 86400000) return false;
       if (
         state.filterCategory !== 'Favoriten' &&
         state.filterCategory !== 'Offline-Video' &&
+        state.filterCategory !== 'Schnell-25' &&
+        state.filterCategory !== 'Zuletzt' &&
         state.filterCategory !== 'Verträglich' &&
         state.filterCategory !== 'Lange-nicht-gekocht' &&
         rCat !== state.filterCategory &&
@@ -2195,15 +2257,19 @@ function renderRecipes() {
     return;
   }
 
-  // Gruppiere gefilterte Rezepte sauber nach Kategorien in definierter Reihenfolge
+  // Gruppiere gefilterte Rezepte sauber nach Kategorien in definierter Reihenfolge (oder exakte Zuletzt-Reihenfolge!)
   const grouped = new Map();
-  RECIPE_CATEGORIES.forEach((c) => grouped.set(c.id, []));
-
-  filtered.forEach((r) => {
-    const cat = r.category || detectRecipeCategory(r.title, r.ingredients, r.tags);
-    if (!grouped.has(cat)) grouped.set(cat, []);
-    grouped.get(cat).push(r);
-  });
+  if (state.filterCategory === 'Zuletzt') {
+    const ordered = [...filtered].sort((a, b) => recentIdsForFilter.indexOf(a.id) - recentIdsForFilter.indexOf(b.id));
+    grouped.set('Zuletzt angesehen', ordered);
+  } else {
+    RECIPE_CATEGORIES.forEach((c) => grouped.set(c.id, []));
+    filtered.forEach((r) => {
+      const cat = r.category || detectRecipeCategory(r.title, r.ingredients, r.tags);
+      if (!grouped.has(cat)) grouped.set(cat, []);
+      grouped.get(cat).push(r);
+    });
+  }
 
   const viewMode = state.recipeViewMode || 'grid';
   let sectionsHtml = '';
@@ -2440,6 +2506,7 @@ function resolvePlannedPortionsForRecipe(recipe) {
 async function openRecipeDetail(recipeId, overridePortions = null) {
   const r = findRecipeById(recipeId);
   if (!r) return;
+  if (typeof recordRecentlyViewedRecipeId === 'function') recordRecentlyViewedRecipeId(r.id);
   state.activeRecipeId = r.id;
   if (overridePortions !== null && overridePortions !== undefined && !isNaN(Number(overridePortions)) && Number(overridePortions) >= 1) {
     state.activeScalePortions = Number(overridePortions);
@@ -3119,7 +3186,7 @@ function renderCookModeStep() {
       </div>
     </div>
 
-    <div class="btn-row" style="margin-bottom:16px;">
+    <div class="btn-row cook-nav-btn-row" style="margin-bottom:16px;">
       <button class="btn btn-secondary" ${idx === 0 ? 'disabled style="opacity:0.4"' : ''} onclick="navCookStep(-1)">
         ← Zurück
       </button>
@@ -3165,6 +3232,15 @@ function renderCookModeStep() {
       </ul>
     </div>
   `;
+
+  if (typeof attachSwipeRowGestures === 'function') {
+    attachSwipeRowGestures(
+      container,
+      '.cook-step-card',
+      () => { if (state.cookStepIndex > 0) navCookStep(-1); },
+      () => { if (state.cookStepIndex < steps.length - 1) navCookStep(1); }
+    );
+  }
 }
 
 function navCookStep(delta) {
@@ -4328,7 +4404,7 @@ function renderShoppingList() {
     const qtyDisplay = typeof getCleanShopItemQtyLabel === 'function' ? getCleanShopItemQtyLabel(item) : (item.spec || '1×');
 
     return `
-      <div class="shop-item ${item.checked ? 'checked' : ''}" style="${matchedOffer || item.price ? 'border-color:rgba(16,185,129,0.45);' : ''}">
+      <div class="shop-item ${item.checked ? 'checked' : ''}" data-shop-ids="${idsJson}" style="${matchedOffer || item.price ? 'border-color:rgba(16,185,129,0.45);' : ''}">
         <div class="shop-left" onclick="toggleShopItemGroup(${idsJson})">
           <input type="checkbox" ${item.checked ? 'checked' : ''} style="width:20px; height:20px; accent-color:var(--primary); flex-shrink:0;" />
           ${thumbHtml}
@@ -4401,6 +4477,26 @@ function renderShoppingList() {
   }
 
   container.innerHTML = rowsHtml;
+  if (typeof updateSupermarketModeBar === 'function') updateSupermarketModeBar();
+  if (typeof updateOfflineSyncQueueUi === 'function') updateOfflineSyncQueueUi();
+  if (typeof attachSwipeRowGestures === 'function') {
+    attachSwipeRowGestures(
+      container,
+      '.shop-item',
+      (el) => {
+        try {
+          const parsed = JSON.parse(el.getAttribute('data-shop-ids') || '[]');
+          if (Array.isArray(parsed) && parsed.length) toggleShopItemGroup(parsed);
+        } catch (_) {}
+      },
+      (el) => {
+        try {
+          const parsed = JSON.parse(el.getAttribute('data-shop-ids') || '[]');
+          if (Array.isArray(parsed) && parsed.length) deleteShopItemGroup(parsed);
+        } catch (_) {}
+      }
+    );
+  }
 }
 
 function recordDeletedShoppingIds(ids) {
@@ -4459,11 +4555,24 @@ async function toggleShopItemGroup(ids) {
 async function deleteShopItemGroup(ids) {
   const arr = Array.isArray(ids) ? ids : [ids];
   const set = new Set(arr);
+  const removedItems = (state.shoppingList || []).filter((i) => set.has(i.id)).map((i) => ({ ...i }));
+  if (removedItems.length === 0) return;
   recordDeletedShoppingIds(arr);
   state.shoppingList = state.shoppingList.filter((i) => !set.has(i.id));
   await saveShoppingList();
   renderShoppingList();
   renderOffersTab();
+  const label = removedItems.length === 1 ? `„${removedItems[0].name}“` : `${removedItems.length} Artikel`;
+  showToast(`🗑 ${label} entfernt`, async () => {
+    const restoredIds = new Set(removedItems.map((x) => x.id));
+    state.deletedShoppingIds = (state.deletedShoppingIds || []).filter((id) => !restoredIds.has(id));
+    try { localStorage.setItem('kt_deleted_shop', JSON.stringify(state.deletedShoppingIds)); } catch (_) {}
+    state.shoppingList = [...removedItems, ...(state.shoppingList || [])];
+    await saveShoppingList();
+    renderShoppingList();
+    renderOffersTab();
+    showToast(`↩️ ${label} wiederhergestellt`);
+  });
 }
 
 async function toggleShopItem(id) {
@@ -5163,10 +5272,7 @@ async function fetchUrlContentWithCorsFallback(targetUrl) {
       type: 'text',
       timeoutMs: 11000,
       headers: { 'X-Return-Format': 'html' }
-    },
-    { url: `https://api.allorigins.win/raw?url=${encoded}`, type: 'text', timeoutMs: 8000 },
-    { url: `https://api.codetabs.com/v1/proxy?quest=${encoded}`, type: 'text', timeoutMs: 8000 },
-    { url: `https://api.allorigins.win/get?url=${encoded}`, type: 'allorigins_json', timeoutMs: 8000 }
+    }
   ];
 
   for (const attempt of attempts) {
@@ -9294,7 +9400,14 @@ function renderWeekPlan() {
     (item) => !allRecipes.some((r) => r.sourceUrl === item.url)
   );
 
-  container.innerHTML = days
+  const swapBannerHtml = state.swapSourceWeekDay
+    ? `<div class="week-swap-banner">
+         <span>⇄ Tippe jetzt auf den Zieltag zum Tauschen mit <strong>${escapeHtml(state.swapSourceWeekDay)}</strong></span>
+         <button type="button" class="pill-btn" style="font-size:10px; padding:2px 7px;" onclick="cancelWeekDaySwap()">✕</button>
+       </div>`
+    : '';
+
+  container.innerHTML = swapBannerHtml + days
     .map((day) => {
       const selectedId = state.weekPlan[day];
       const selectedRecipe = allRecipes.find((r) => r.id === selectedId);
@@ -9465,9 +9578,10 @@ function renderWeekPlan() {
           ? selectedRecipe.imageUrl || (typeof getFallbackDishImageForTitle === 'function' ? getFallbackDishImageForTitle(selectedRecipe.title, selectedRecipe.category) : '')
           : '';
 
+        const isSwapSource = state.swapSourceWeekDay === day;
         return `
-          <div class="compact-week-row ${selectedRecipe ? 'has-recipe' : ''} ${isToday ? 'is-today' : ''}">
-            <div class="compact-week-summary" onclick="toggleCompactPlannerDayExpand('${day}')">
+          <div class="compact-week-row ${selectedRecipe ? 'has-recipe' : ''} ${isToday ? 'is-today' : ''} ${isSwapSource ? 'swap-source-active' : ''}">
+            <div class="compact-week-summary" onclick="${state.swapSourceWeekDay ? `startOrCompleteWeekDaySwap('${day}')` : `toggleCompactPlannerDayExpand('${day}')`}">
               <span class="compact-day-pill">${escapeHtml(shortDay)}</span>
               ${
                 selectedRecipe
@@ -9476,8 +9590,10 @@ function renderWeekPlan() {
                        <div style="font-size:12.5px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(selectedRecipe.title)}</div>
                        <div style="font-size:10.5px; color:var(--text-muted);">👥 ${dayPortionsCompact}P · ⏱ ${selectedRecipe.prepTime || 20}m${selectedRecipe.nutrition?.kcal ? ` · 🔥 ${selectedRecipe.nutrition.kcal} kcal` : ''}</div>
                      </div>
-                     <button type="button" class="pill-btn" style="padding:4px 8px; font-size:11px; background:var(--primary); color:#fff; border:none; flex-shrink:0;" onclick="event.stopPropagation(); startCookMode('${escapeHtml(selectedRecipe.id)}', ${dayPortionsCompact})" title="Direkt kochen">🔥</button>`
-                  : `<div style="min-width:0; flex:1; font-size:12px; color:var(--text-muted); font-style:italic;">＋ Gericht für ${escapeHtml(day)} auswählen…</div>`
+                     <button type="button" class="pill-btn" style="padding:4px 6px; font-size:11px; flex-shrink:0; ${isSwapSource ? 'background:#3b82f6; color:#fff; border-color:#3b82f6;' : ''}" onclick="event.stopPropagation(); startOrCompleteWeekDaySwap('${day}')" title="Tag mit anderem Wochentag tauschen">⇄</button>
+                     <button type="button" class="pill-btn" style="padding:4px 7px; font-size:11px; background:var(--primary); color:#fff; border:none; flex-shrink:0;" onclick="event.stopPropagation(); startCookMode('${escapeHtml(selectedRecipe.id)}', ${dayPortionsCompact})" title="Direkt kochen">🔥</button>`
+                  : `<div style="min-width:0; flex:1; font-size:12px; color:var(--text-muted); font-style:italic;">＋ Gericht für ${escapeHtml(day)} auswählen…</div>
+                     <button type="button" class="pill-btn" style="padding:4px 6px; font-size:11px; flex-shrink:0; ${isSwapSource ? 'background:#3b82f6; color:#fff; border-color:#3b82f6;' : ''}" onclick="event.stopPropagation(); startOrCompleteWeekDaySwap('${day}')" title="Tag mit anderem Wochentag tauschen">⇄</button>`
               }
               <span style="font-size:11px; color:var(--text-muted); padding:0 2px;">${isExpanded ? '▴' : '▾'}</span>
             </div>
@@ -9494,6 +9610,7 @@ function renderWeekPlan() {
                          </optgroup>
                        </select>
                        <button class="pill-btn" style="padding:6px 8px; font-size:11px;" onclick="togglePlannerVisualPicker('${day}')" title="Rezept-Vorschau-Karussell öffnen">🖼️</button>
+                       ${selectedRecipe ? `<button type="button" class="pill-btn" style="padding:6px 7px; font-size:11px; color:var(--danger);" onclick="clearSingleWeekPlanDay('${day}')" title="Diesen Tag leeren">✕</button>` : ''}
                      </div>
                      ${visualPickerHtml}
                      ${previewHtml}
@@ -9504,9 +9621,10 @@ function renderWeekPlan() {
         `;
       }
 
+      const isSwapSourceCard = state.swapSourceWeekDay === day;
       return `
-        <div class="day-card ${selectedRecipe ? 'has-recipe' : ''}">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+        <div class="day-card ${selectedRecipe ? 'has-recipe' : ''} ${isSwapSourceCard ? 'swap-source-active' : ''}">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:5px;">
             <div class="day-name">${day}</div>
             <select class="select-input" style="flex:1; padding:8px 9px; font-size:12.5px;" onchange="updateWeekDay('${day}', this.value)">
               <option value="">— Rezept wählen (${allRecipes.length} verfügbar) —</option>
@@ -9516,9 +9634,11 @@ function renderWeekPlan() {
                 <option value="__SEARCH_NEW__">🔎 Weiteres Rezept online suchen...</option>
               </optgroup>
             </select>
-            <button class="pill-btn" style="padding:7px 9px; font-size:11px;" onclick="togglePlannerVisualPicker('${day}')" title="Rezept-Vorschau-Karussell öffnen">
+            <button type="button" class="pill-btn" style="padding:7px 7px; font-size:11px; ${isSwapSourceCard ? 'background:#3b82f6; color:#fff; border-color:#3b82f6;' : ''}" onclick="startOrCompleteWeekDaySwap('${day}')" title="Tag mit anderem Wochentag tauschen">⇄</button>
+            <button class="pill-btn" style="padding:7px 8px; font-size:11px;" onclick="togglePlannerVisualPicker('${day}')" title="Rezept-Vorschau-Karussell öffnen">
               🖼️
             </button>
+            ${selectedRecipe ? `<button type="button" class="pill-btn" style="padding:7px 7px; font-size:11px; color:var(--danger);" onclick="clearSingleWeekPlanDay('${day}')" title="Tag leeren">✕</button>` : ''}
           </div>
           ${visualPickerHtml}
           ${previewHtml}
@@ -10216,6 +10336,7 @@ function renderHouseholdSettings() {
   if (typeof updateHeaderHouseholdAvatar === 'function') updateHeaderHouseholdAvatar();
   if (typeof renderHouseholdPantrySettingCard === 'function') renderHouseholdPantrySettingCard();
   if (typeof renderHouseholdDietPrefsCard === 'function') renderHouseholdDietPrefsCard();
+  if (typeof renderHouseholdCleanupCard === 'function') renderHouseholdCleanupCard();
   renderHouseholdNotificationsCard();
   const codeInput = document.getElementById('householdCodeInput');
   const memberInput = document.getElementById('memberNameInput');
@@ -10670,6 +10791,7 @@ async function saveAndTestSupabaseSync() {
 
 async function broadcastSyncUpdate() {
   state.household.hasLocalUnsyncedChanges = true;
+  if (typeof updateOfflineSyncQueueUi === 'function') updateOfflineSyncQueueUi();
   const localPayload = buildLocalSyncPayload();
 
   if (broadcastChannel) {
@@ -10708,6 +10830,7 @@ async function broadcastSyncUpdate() {
   } catch (err) {
     state.household.syncStatus = 'error';
     state.household.lastSyncError = String(err?.message || err);
+    if (typeof updateOfflineSyncQueueUi === 'function') updateOfflineSyncQueueUi();
   } finally {
     cloudSyncInFlight = false;
     if (state._cloudSyncQueued) {
@@ -10768,6 +10891,7 @@ async function pullHouseholdCloudState(manualToast = true) {
     state.household.lastSyncError = '';
     state.household.lastSyncAt = Date.now();
     renderHouseholdSettings();
+    if (typeof updateOfflineSyncQueueUi === 'function') updateOfflineSyncQueueUi();
     if (manualToast) showToast(`✅ Mit Supabase synchronisiert! (${state.recipes.length} Rezepte)`);
   } catch (err) {
     state.household.syncStatus = 'error';
@@ -13486,20 +13610,6 @@ async function fetchKaufdaViewerJson(targetUrl) {
     {
       id: 'direct_plain',
       run: () => fetch(targetUrl, { headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null))
-    },
-    {
-      id: 'codetabs',
-      run: () =>
-        fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`).then((r) =>
-          r.ok ? r.json() : null
-        )
-    },
-    {
-      id: 'allorigins',
-      run: () =>
-        fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`).then((r) =>
-          r.ok ? r.json() : null
-        )
     },
     {
       id: 'jina_text',
@@ -20054,9 +20164,54 @@ async function copySupabaseEdgePushCodeAndOpen() {
 //      eingetragen und erscheint sofort automatisch in der App!
 // ============================================================================
 
-const APP_CURRENT_VERSION = 'v64';
+const APP_CURRENT_VERSION = 'v65';
 
 const APP_UPDATES_CHANGELOG = [
+  {
+    version: 'v65',
+    date: '31.12.2026',
+    title: 'Komfort- & Profi-Update: Barcode-Scanner, Supermarkt-Modus, Wischgesten, Undo-Toast, Wochentag-Tausch & schnellerer Start',
+    items: [
+      {
+        cat: 'feature',
+        text: 'EAN-Barcode-Scanner (OpenFoodFacts): In der Vorratskammer („📊 Barcode“) und in der Einkaufsliste („📊“) Produkte per Kamera oder EAN-Code scannen – Name, Menge & Bild werden automatisch erkannt und zur Bestätigung vorgelegt.',
+        actionLabel: '📊 Barcode testen',
+        actionTab: 'pantry'
+      },
+      {
+        cat: 'feature',
+        text: 'Supermarkt-Modus („🛒 Einkaufs-Modus“): Blendet Such-/Optionenleisten aus, vergrößert Schrift (16 px) & Checkboxen (26 px), zeigt eine Fortschrittsleiste und hält das Display beim Einkaufen wach.',
+        actionLabel: '🛒 Zur Einkaufsliste',
+        actionTab: 'shopping'
+      },
+      {
+        cat: 'feature',
+        text: 'Einhand-Wischgesten: Im Einkauf nach rechts abhaken / links löschen, in der Vorratskammer rechts „+1 Pack.“ / links nachkaufen, im Kochmodus links/rechts blättern (plus größere 50-px-Navigationsbuttons).'
+      },
+      {
+        cat: 'feature',
+        text: 'Sofort-Rückgängig-Toast (Undo): Gelöschte Einkaufs-Artikel, Vorräte oder geleerte Wochenplan-Tage lassen sich 5 Sekunden lang mit einem Tipp auf „↩️ Rückgängig“ direkt wiederherstellen.'
+      },
+      {
+        cat: 'feature',
+        text: '2-Tipp-Wochentag-Tausch („⇄“), Schnellfilter „⚡ ≤ 25 Min“ & „🕒 Zuletzt“, smarte „Heute“-Karte (inkl. „🛒 Zutaten“ oder kompakter Ideen-Leiste) & Kontext-Kurzhilfe („?“) oben im Header.'
+      },
+      {
+        cat: 'feature',
+        text: 'Daten-Aufräum-Karte im Haushalt (leere Vorräte, doppelte Rezepte & alte Prospekt-Pins mit Undo bereinigen) + automatisches Marken-Stripping (Milbona, ja!, K-Classic, Gut & Günstig u.v.m.) für treffsicheres Vorrats-Matching.',
+        actionLabel: '⚙️ Haushalt öffnen',
+        actionTab: 'household'
+      },
+      {
+        cat: 'fix',
+        text: 'Schnellerer App-Start ohne CORS-Fehlermeldungen: Prospekte laden erst beim ersten Öffnen des Angebote-Tabs; defekte Drittanbieter-Proxies (codetabs/allorigins) wurden entfernt. Neuer Offline-Sync-Status im Einkauf.'
+      },
+      {
+        cat: 'design',
+        text: 'Sauberer Ausblend-Verlauf am rechten Rand aller horizontalen Chip-Leisten, damit auf schmalen Smartphone-Displays nichts mehr abgeschnitten wirkt.'
+      }
+    ]
+  },
   {
     version: 'v64',
     date: '30.12.2026',
@@ -21105,7 +21260,8 @@ function isNonCookingSnackOrDrinkPantryItem(rawName) {
 }
 
 function normalizePantryFoodMatchKey(rawName) {
-  return String(rawName || '')
+  const cleaned = typeof stripSupermarketBrandNoise === 'function' ? stripSupermarketBrandNoise(rawName) : String(rawName || '');
+  return cleaned
     .toLowerCase()
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|g|mg|ml|l|cl|stk\.?|stück|er|packung|pck\.?|netz|dose|becher|flasche|bund|schale)\b/gi, ' ')
@@ -21726,6 +21882,9 @@ async function reorderPantryItemToShoppingList(pantryId) {
 }
 
 async function deletePantryItem(pantryId) {
+  const backupItem = (state.pantryItems || []).find((p) => p.id === pantryId);
+  if (!backupItem) return;
+  const backupCopy = { ...backupItem };
   if (!Array.isArray(state.deletedPantryIds)) state.deletedPantryIds = [];
   if (!state.deletedPantryIds.includes(pantryId)) {
     state.deletedPantryIds.push(pantryId);
@@ -21734,7 +21893,13 @@ async function deletePantryItem(pantryId) {
   state.pantryItems = (state.pantryItems || []).filter((p) => p.id !== pantryId);
   await savePantryState();
   renderPantryTab();
-  showToast('🗑 Artikel aus Vorratskammer entfernt');
+  showToast(`🗑 „${backupCopy.name}“ entfernt`, async () => {
+    state.deletedPantryIds = (state.deletedPantryIds || []).filter((id) => id !== pantryId);
+    state.pantryItems = [backupCopy, ...(state.pantryItems || [])];
+    await savePantryState();
+    renderPantryTab();
+    showToast(`↩️ „${backupCopy.name}“ wiederhergestellt`);
+  });
 }
 
 function setPantryCategoryFilter(cat, scrollToList = false) {
@@ -22401,7 +22566,7 @@ function renderPantryTab() {
       }
 
       return `
-        <div class="pantry-item-card ${cardStateClass}">
+        <div class="pantry-item-card ${cardStateClass}" data-pantry-id="${escapeHtml(it.id)}">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
             <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
               ${
@@ -22530,6 +22695,21 @@ function renderPantryTab() {
       `;
     })
     .join('');
+
+  if (typeof attachSwipeRowGestures === 'function') {
+    attachSwipeRowGestures(
+      container,
+      '.pantry-item-card',
+      (el) => {
+        const pid = el.getAttribute('data-pantry-id');
+        if (pid) refillPantryItemOnePackage(pid);
+      },
+      (el) => {
+        const pid = el.getAttribute('data-pantry-id');
+        if (pid) reorderPantryItemToShoppingList(pid);
+      }
+    );
+  }
 }
 
 // ============================================================================
@@ -23930,4 +24110,656 @@ async function handlePantryProductPhotoUpload(event) {
   } finally {
     if (event.target) event.target.value = '';
   }
+}
+
+// ============================================================================
+// v65: BARCODE-SCANNER (EAN), MARKEN-STRIPPING, AUFRÄUM-KARTE, OFFLINE-SYNC,
+//      WISCHGESTEN, SUPERMARKT-MODUS, WOCHENTAG-TAUSCH, ZULETZT & KURZHILFE
+// ============================================================================
+
+const SUPERMARKET_BRAND_NOISE_REGEX =
+  /\b(?:milbona|gut\s*&\s*günstig|gut\s+und\s+günstig|ja!|k-classic|rewe\s+beste\s+wahl|rewe\s+bio|edeka\s+bio|barilla|kerrygold|weihenstephan|andechser(?:\s+natur)?|philadelphia|alpro|oatly|milsani|mühlenhof|berchtesgadener\s+land|monini|dr\.?\s*oetker|knorr|maggi|ruf|mutti|exquisa|arla|alnatura|ener\s*bio|dm\s*bio|edeka\s+herzstücke|nur\s+nur\s+natur|sanella|rama|bärenmarke|landliebe|müller|zott|ehrmann|danone|activia|delikatess|haltbare|frische|bio-|original|classic|klassik)\b/gi;
+
+function stripSupermarketBrandNoise(rawName) {
+  let txt = String(rawName || '').trim();
+  if (!txt) return '';
+  const stripped = txt
+    .replace(SUPERMARKET_BRAND_NOISE_REGEX, ' ')
+    .replace(/\bja!(?=\s|$)/gi, ' ')
+    .replace(/^[\s,.\-–/|]+|[\s,.\-–/|]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return stripped.length >= 2 ? stripped : txt;
+}
+
+// --- Zuletzt angesehene Rezepte (v65) ---
+function loadRecentlyViewedRecipeIds() {
+  if (Array.isArray(state.recentlyViewedRecipeIds) && state.recentlyViewedRecipeIds.length > 0) {
+    return state.recentlyViewedRecipeIds;
+  }
+  try {
+    const raw = localStorage.getItem('kt_recent_recipes_v65');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        state.recentlyViewedRecipeIds = parsed.filter((x) => typeof x === 'string').slice(0, 12);
+        return state.recentlyViewedRecipeIds;
+      }
+    }
+  } catch (_) {}
+  return [];
+}
+
+function recordRecentlyViewedRecipeId(recipeId) {
+  if (!recipeId) return;
+  const current = loadRecentlyViewedRecipeIds().filter((id) => id !== recipeId);
+  const next = [recipeId, ...current].slice(0, 12);
+  state.recentlyViewedRecipeIds = next;
+  try {
+    localStorage.setItem('kt_recent_recipes_v65', JSON.stringify(next));
+  } catch (_) {}
+  if (typeof renderCategoryChips === 'function') renderCategoryChips();
+}
+
+function dismissTodayEmptyCard() {
+  state.todayEmptyCardDismissed = true;
+  renderTodayPlanQuickBanner();
+}
+
+// --- Offline Sync-Queue Hinweis (v65) ---
+function updateOfflineSyncQueueUi() {
+  const el = document.getElementById('shoppingSyncQueueBanner');
+  if (!el) return;
+  const online = navigator.onLine;
+  const unsynced = Boolean(state.household && state.household.hasLocalUnsyncedChanges);
+  const sbReady = typeof isSupabaseSyncConfigured === 'function' && isSupabaseSyncConfigured();
+
+  if (!online) {
+    el.innerHTML = `<div class="sync-queue-banner"><span>📴 Offline · Änderungen lokal gesichert</span></div>`;
+  } else if (unsynced && sbReady) {
+    el.innerHTML = `
+      <div class="sync-queue-banner">
+        <span>☁️ Änderungen warten auf Sync mit Haushalt</span>
+        <button type="button" class="pill-btn" style="font-size:10px; padding:3px 8px; font-weight:800;" onclick="pullHouseholdCloudState(true)">🔄 Jetzt syncen</button>
+      </div>`;
+  } else {
+    el.innerHTML = '';
+  }
+}
+
+// --- Einhand-Wischgesten (v65) ---
+function attachSwipeRowGestures(containerEl, selector, onSwipeRight, onSwipeLeft) {
+  if (!containerEl || !selector) return;
+  const rows = containerEl.querySelectorAll(selector);
+  rows.forEach((row) => {
+    if (row.dataset.swipeBound === '1') return;
+    row.dataset.swipeBound = '1';
+    let startX = 0;
+    let startY = 0;
+    let dx = 0;
+    let dy = 0;
+    let tracking = false;
+
+    row.addEventListener(
+      'touchstart',
+      (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        const tag = (e.target && e.target.tagName ? e.target.tagName : '').toLowerCase();
+        if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        dx = 0;
+        dy = 0;
+        tracking = true;
+        row.classList.remove('swipe-row-transition');
+      },
+      { passive: true }
+    );
+
+    row.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!tracking || !e.touches || e.touches.length !== 1) return;
+        dx = e.touches[0].clientX - startX;
+        dy = e.touches[0].clientY - startY;
+        if (Math.abs(dy) > 38 && Math.abs(dy) > Math.abs(dx)) {
+          tracking = false;
+          row.classList.add('swipe-row-transition');
+          row.style.transform = '';
+          return;
+        }
+        if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)) {
+          const clamped = Math.max(-96, Math.min(96, dx * 0.72));
+          row.style.transform = `translateX(${clamped}px)`;
+        }
+      },
+      { passive: true }
+    );
+
+    const finishSwipe = () => {
+      if (!tracking) return;
+      tracking = false;
+      row.classList.add('swipe-row-transition');
+      row.style.transform = '';
+      if (Math.abs(dy) < 38) {
+        if (dx > 68 && typeof onSwipeRight === 'function') {
+          onSwipeRight(row);
+        } else if (dx < -68 && typeof onSwipeLeft === 'function') {
+          onSwipeLeft(row);
+        }
+      }
+      dx = 0;
+      dy = 0;
+    };
+
+    row.addEventListener('touchend', finishSwipe, { passive: true });
+    row.addEventListener('touchcancel', finishSwipe, { passive: true });
+  });
+}
+
+// --- Supermarkt-Modus (v65) ---
+let _supermarketWakeLock = null;
+
+async function toggleSupermarketMode(forceState = null) {
+  const next = typeof forceState === 'boolean' ? forceState : !state.supermarketModeActive;
+  state.supermarketModeActive = next;
+  const tabEl = document.getElementById('tab-shopping');
+  if (tabEl) tabEl.classList.toggle('supermarket-mode', next);
+
+  const btn = document.getElementById('supermarketModeToggleBtn');
+  if (btn) {
+    btn.style.background = next ? 'var(--accent)' : '';
+    btn.style.color = next ? '#fff' : '';
+    btn.style.borderColor = next ? 'var(--accent)' : '';
+    btn.textContent = next ? '✅ Modus aktiv' : '🛒 Einkaufs-Modus';
+  }
+
+  try {
+    if (next && 'wakeLock' in navigator && navigator.wakeLock && navigator.wakeLock.request) {
+      _supermarketWakeLock = await navigator.wakeLock.request('screen');
+    } else if (!next && _supermarketWakeLock) {
+      await _supermarketWakeLock.release();
+      _supermarketWakeLock = null;
+    }
+  } catch (_) {}
+
+  updateSupermarketModeBar();
+  if (next && forceState === null) {
+    showToast('🛒 Supermarkt-Modus AN · Display bleibt wach');
+  }
+}
+
+function updateSupermarketModeBar() {
+  const bar = document.getElementById('supermarketModeBar');
+  if (!bar) return;
+  if (!state.supermarketModeActive) {
+    bar.style.display = 'none';
+    bar.innerHTML = '';
+    return;
+  }
+  const items = Array.isArray(state.shoppingList) ? state.shoppingList : [];
+  const total = items.length;
+  const checked = items.filter((i) => i.checked).length;
+  const pct = total > 0 ? Math.round((checked / total) * 100) : 0;
+  bar.style.display = 'block';
+  bar.innerHTML = `
+    <div class="supermarket-mode-bar">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+        <div>
+          <div style="font-size:13.5px; font-weight:900;">🛒 Supermarkt-Modus aktiv</div>
+          <div style="font-size:11.5px; color:var(--text-muted); font-weight:700;">${checked} von ${total} im Wagen (${pct} %) · Display bleibt wach</div>
+        </div>
+        <button type="button" class="pill-btn" style="font-size:11px; padding:5px 10px; font-weight:800;" onclick="toggleSupermarketMode(false)">Beenden</button>
+      </div>
+      <div class="supermarket-progress-track">
+        <div class="supermarket-progress-fill" style="width:${pct}%;"></div>
+      </div>
+    </div>
+  `;
+}
+
+// --- 2-Tipp-Wochentag-Tausch & Einzel-Tag-Löschen mit Undo (v65) ---
+async function startOrCompleteWeekDaySwap(day) {
+  if (!day || !(day in (state.weekPlan || {}))) return;
+  if (!state.swapSourceWeekDay) {
+    state.swapSourceWeekDay = day;
+    renderWeekPlan();
+    showToast(`⇄ ${day} gewählt – tippe auf den Zieltag`);
+    return;
+  }
+  const srcDay = state.swapSourceWeekDay;
+  state.swapSourceWeekDay = null;
+  if (srcDay === day) {
+    renderWeekPlan();
+    return;
+  }
+  const prevRecipeSrc = state.weekPlan[srcDay] || '';
+  const prevRecipeDst = state.weekPlan[day] || '';
+  state.weekPlan[srcDay] = prevRecipeDst;
+  state.weekPlan[day] = prevRecipeSrc;
+
+  if (!state.weekPlanPortions || typeof state.weekPlanPortions !== 'object') {
+    state.weekPlanPortions = {};
+  }
+  const prevPortSrc = state.weekPlanPortions[srcDay];
+  const prevPortDst = state.weekPlanPortions[day];
+  if (prevPortDst !== undefined) state.weekPlanPortions[srcDay] = prevPortDst;
+  else delete state.weekPlanPortions[srcDay];
+  if (prevPortSrc !== undefined) state.weekPlanPortions[day] = prevPortSrc;
+  else delete state.weekPlanPortions[day];
+
+  touchWeekPlanTimestamp();
+  await dbPut('meta', { key: 'weekPlan', value: state.weekPlan });
+  try { await dbPut('meta', { key: 'weekPlanPortions', value: state.weekPlanPortions }); } catch (_) {}
+  renderWeekPlan();
+  broadcastSyncUpdate();
+  showToast(`⇄ ${srcDay} & ${day} getauscht!`);
+}
+
+function cancelWeekDaySwap() {
+  state.swapSourceWeekDay = null;
+  renderWeekPlan();
+}
+
+async function clearSingleWeekPlanDay(day) {
+  if (!day || !state.weekPlan || !state.weekPlan[day]) return;
+  const prevRecipeId = state.weekPlan[day];
+  const prevPort = state.weekPlanPortions ? state.weekPlanPortions[day] : undefined;
+  state.weekPlan[day] = '';
+  if (state.weekPlanPortions) delete state.weekPlanPortions[day];
+  touchWeekPlanTimestamp();
+  await dbPut('meta', { key: 'weekPlan', value: state.weekPlan });
+  renderWeekPlan();
+  broadcastSyncUpdate();
+  showToast(`🗑 ${day} geleert`, async () => {
+    state.weekPlan[day] = prevRecipeId;
+    if (prevPort !== undefined) {
+      if (!state.weekPlanPortions) state.weekPlanPortions = {};
+      state.weekPlanPortions[day] = prevPort;
+    }
+    touchWeekPlanTimestamp();
+    await dbPut('meta', { key: 'weekPlan', value: state.weekPlan });
+    renderWeekPlan();
+    broadcastSyncUpdate();
+    showToast(`↩️ ${day} wiederhergestellt`);
+  });
+}
+
+// --- Daten-Aufräum-Karte im Haushalt (v65) ---
+function computeHouseholdCleanupCandidates() {
+  const emptyPantry = (state.pantryItems || []).filter((p) => (Number(p.remainingAmount) || 0) <= 0);
+  const seenKeys = new Set();
+  const duplicateRecipes = [];
+  (state.recipes || []).forEach((r) => {
+    const key = String(r.sourceUrl || r.title || '').trim().toLowerCase();
+    if (!key) return;
+    if (seenKeys.has(key)) duplicateRecipes.push(r);
+    else seenKeys.add(key);
+  });
+  const cutoffTs = Date.now() - 14 * 86400000;
+  const oldPins = [];
+  const pinsObj = state.brochurePins;
+  if (Array.isArray(pinsObj)) {
+    pinsObj.forEach((pin) => {
+      const ts = Number(pin?.createdAt || pin?.savedAt || 0);
+      if (ts > 0 && ts < cutoffTs) oldPins.push(pin);
+    });
+  } else if (pinsObj && typeof pinsObj === 'object') {
+    Object.entries(pinsObj).forEach(([pageKey, arr]) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach((pin) => {
+        const ts = Number(pin?.createdAt || pin?.savedAt || 0);
+        if (ts > 0 && ts < cutoffTs) oldPins.push({ ...pin, _pageKey: pageKey });
+      });
+    });
+  }
+  return { emptyPantry, duplicateRecipes, oldPins };
+}
+
+function renderHouseholdCleanupCard() {
+  const card = document.getElementById('householdCleanupCard');
+  if (!card) return;
+  const { emptyPantry, duplicateRecipes, oldPins } = computeHouseholdCleanupCandidates();
+  const total = emptyPantry.length + duplicateRecipes.length + oldPins.length;
+
+  card.innerHTML = `
+    <div class="section-title">🧹 Daten aufräumen &amp; schlank halten</div>
+    <div class="section-desc" style="margin-bottom:8px;">
+      Findet automatisch aufgebrauchte Vorräte, doppelte Rezepte und ältere Prospekt-Markierungen (&gt; 14 Tage):
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:9px; font-size:11.5px; font-weight:700;">
+      <span class="pill-btn" style="cursor:default;">🥫 ${emptyPantry.length} leere Vorräte</span>
+      <span class="pill-btn" style="cursor:default;">🍲 ${duplicateRecipes.length} doppelte Rezepte</span>
+      <span class="pill-btn" style="cursor:default;">📌 ${oldPins.length} alte Pins</span>
+    </div>
+    <button type="button" class="btn ${total > 0 ? 'btn-primary' : 'btn-secondary'}" ${total === 0 ? 'disabled style="opacity:0.55;"' : ''} onclick="runHouseholdDataCleanup()">
+      ${total > 0 ? `🧹 Jetzt aufräumen (${total} Einträge)` : '✅ Alles bereits sauber aufgeräumt'}
+    </button>
+  `;
+}
+
+async function runHouseholdDataCleanup() {
+  const { emptyPantry, duplicateRecipes, oldPins } = computeHouseholdCleanupCandidates();
+  const total = emptyPantry.length + duplicateRecipes.length + oldPins.length;
+  if (total === 0) {
+    showToast('✅ Nichts zum Aufräumen gefunden');
+    return;
+  }
+  const backupPantry = (state.pantryItems || []).map((p) => ({ ...p }));
+  const backupRecipes = (state.recipes || []).map((r) => ({ ...r }));
+  let backupPins = null;
+  try { backupPins = JSON.parse(JSON.stringify(state.brochurePins || {})); } catch (_) { backupPins = {}; }
+
+  const emptyIds = new Set(emptyPantry.map((p) => p.id));
+  const dupIds = new Set(duplicateRecipes.map((r) => r.id));
+  const oldPinIds = new Set(oldPins.map((x) => x.id));
+
+  if (emptyIds.size > 0) {
+    state.pantryItems = (state.pantryItems || []).filter((p) => !emptyIds.has(p.id));
+    await savePantryState();
+  }
+  if (dupIds.size > 0) {
+    state.recipes = (state.recipes || []).filter((r) => !dupIds.has(r.id));
+    for (const id of dupIds) {
+      try { await dbDelete('recipes', id); } catch (_) {}
+    }
+  }
+  if (oldPinIds.size > 0 && state.brochurePins) {
+    if (Array.isArray(state.brochurePins)) {
+      state.brochurePins = state.brochurePins.filter((x) => !oldPinIds.has(x.id));
+    } else if (typeof state.brochurePins === 'object') {
+      Object.keys(state.brochurePins).forEach((pageKey) => {
+        if (!Array.isArray(state.brochurePins[pageKey])) return;
+        state.brochurePins[pageKey] = state.brochurePins[pageKey].filter((x) => !oldPinIds.has(x.id));
+        if (state.brochurePins[pageKey].length === 0) delete state.brochurePins[pageKey];
+      });
+    }
+    try { localStorage.setItem('kt_brochure_pins_v45', JSON.stringify(state.brochurePins)); } catch (_) {}
+  }
+
+  renderHouseholdCleanupCard();
+  if (typeof renderPantryTab === 'function') renderPantryTab();
+  renderRecipes();
+  broadcastSyncUpdate();
+
+  showToast(`🧹 ${total} Einträge aufgeräumt`, async () => {
+    state.pantryItems = backupPantry;
+    state.recipes = backupRecipes;
+    state.brochurePins = backupPins;
+    await savePantryState();
+    for (const r of backupRecipes) {
+      try { await dbPut('recipes', r); } catch (_) {}
+    }
+    try { localStorage.setItem('kt_brochure_pins_v45', JSON.stringify(backupPins)); } catch (_) {}
+    renderHouseholdCleanupCard();
+    if (typeof renderPantryTab === 'function') renderPantryTab();
+    renderRecipes();
+    broadcastSyncUpdate();
+    showToast('↩️ Aufräumen rückgängig gemacht');
+  });
+}
+
+// --- Barcode-Scanner (EAN / OpenFoodFacts) (v65) ---
+let _barcodeStream = null;
+let _barcodeScanRaf = null;
+let _barcodeTargetMode = 'pantry';
+let _barcodeScanActive = false;
+
+function openBarcodeScannerModal(targetMode = 'pantry') {
+  _barcodeTargetMode = targetMode === 'shopping' ? 'shopping' : 'pantry';
+  const modal = document.getElementById('barcodeScannerModal');
+  const body = document.getElementById('barcodeScannerBody');
+  const titleEl = document.getElementById('barcodeScannerHeaderTitle');
+  if (!modal || !body) return;
+  if (titleEl) {
+    titleEl.textContent = _barcodeTargetMode === 'shopping' ? '📊 Barcode → Einkauf' : '📊 Barcode → Vorrat';
+  }
+
+  const hasDetector = typeof window !== 'undefined' && 'BarcodeDetector' in window;
+  body.innerHTML = `
+    <div class="section-card" style="padding:11px; margin-bottom:10px;">
+      <div class="barcode-video-wrap" id="barcodeVideoWrap" style="display:${hasDetector ? 'flex' : 'none'};">
+        <video id="barcodeScannerVideo" autoplay playsinline muted></video>
+        <div class="barcode-reticle"></div>
+      </div>
+      <div id="barcodeCameraStatus" style="font-size:12px; color:var(--text-muted); margin-bottom:8px; text-align:center;">
+        ${hasDetector ? '📷 Kamera wird gestartet – Barcode in den grünen Rahmen halten.' : 'ℹ️ Dein Browser unterstützt keinen Live-Barcode-Scan. Tippe die EAN-Nummer direkt unten ein:'}
+      </div>
+      <div class="btn-row" style="gap:6px;">
+        <input id="barcodeManualInput" type="text" inputmode="numeric" class="text-input" style="flex:1; min-width:0;" placeholder="EAN eingeben (z.B. 3017620422003)" onkeydown="if(event.key==='Enter') submitManualBarcodeLookup()" />
+        <button type="button" class="btn btn-primary" style="width:auto; padding:0 13px; white-space:nowrap;" onclick="submitManualBarcodeLookup()">🔍 Suchen</button>
+      </div>
+    </div>
+    <div id="barcodeLookupResultBox"></div>
+  `;
+
+  modal.classList.add('open');
+  if (hasDetector) {
+    startLiveBarcodeCamera();
+  }
+}
+
+function closeBarcodeScannerModal() {
+  stopLiveBarcodeCamera();
+  const modal = document.getElementById('barcodeScannerModal');
+  if (modal) modal.classList.remove('open');
+}
+
+function stopLiveBarcodeCamera() {
+  _barcodeScanActive = false;
+  if (_barcodeScanRaf) {
+    cancelAnimationFrame(_barcodeScanRaf);
+    _barcodeScanRaf = null;
+  }
+  if (_barcodeStream) {
+    try { _barcodeStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+    _barcodeStream = null;
+  }
+}
+
+async function startLiveBarcodeCamera() {
+  const video = document.getElementById('barcodeScannerVideo');
+  const statusEl = document.getElementById('barcodeCameraStatus');
+  if (!video || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (statusEl) statusEl.textContent = 'ℹ️ Kamera nicht verfügbar – bitte EAN-Nummer manuell eingeben.';
+    return;
+  }
+  try {
+    _barcodeStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false
+    });
+    video.srcObject = _barcodeStream;
+    _barcodeScanActive = true;
+    const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+
+    const scanLoop = async () => {
+      if (!_barcodeScanActive) return;
+      try {
+        if (video.readyState >= 2) {
+          const hits = await detector.detect(video);
+          if (Array.isArray(hits) && hits.length > 0 && hits[0].rawValue) {
+            const ean = String(hits[0].rawValue).trim();
+            stopLiveBarcodeCamera();
+            const inp = document.getElementById('barcodeManualInput');
+            if (inp) inp.value = ean;
+            await lookupOpenFoodFactsBarcode(ean);
+            return;
+          }
+        }
+      } catch (_) {}
+      _barcodeScanRaf = requestAnimationFrame(scanLoop);
+    };
+    _barcodeScanRaf = requestAnimationFrame(scanLoop);
+  } catch (_) {
+    if (statusEl) statusEl.textContent = 'ℹ️ Kamerazugriff nicht freigegeben – nutze einfach die EAN-Eingabe unten.';
+  }
+}
+
+async function submitManualBarcodeLookup() {
+  const inp = document.getElementById('barcodeManualInput');
+  const ean = inp ? String(inp.value || '').trim() : '';
+  if (!ean) {
+    showToast('Bitte eine EAN-Nummer eingeben');
+    return;
+  }
+  await lookupOpenFoodFactsBarcode(ean);
+}
+
+async function lookupOpenFoodFactsBarcode(rawEan) {
+  const ean = String(rawEan || '').replace(/[^0-9]/g, '');
+  const box = document.getElementById('barcodeLookupResultBox');
+  if (!ean || ean.length < 6) {
+    if (box) box.innerHTML = `<div class="section-card" style="text-align:center; color:#fca5a5;">⚠️ Ungültige EAN-Nummer.</div>`;
+    return;
+  }
+  if (box) {
+    box.innerHTML = `<div class="section-card" style="text-align:center; padding:16px;">⏳ Suche Produkt <strong>${escapeHtml(ean)}</strong> bei OpenFoodFacts...</div>`;
+  }
+
+  try {
+    const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(ean)}.json?fields=product_name,product_name_de,brands,quantity,image_front_small_url,image_url,categories_tags`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (!data || data.status !== 1 || !data.product) {
+      if (box) box.innerHTML = `<div class="section-card" style="text-align:center; padding:14px;">❌ Kein Produkt für EAN <strong>${escapeHtml(ean)}</strong> gefunden.</div>`;
+      return;
+    }
+
+    const p = data.product;
+    const rawTitle = String(p.product_name_de || p.product_name || '').trim();
+    const brand = String(p.brands || '').split(',')[0].trim();
+    const displayTitle = rawTitle || brand || `Produkt ${ean}`;
+    const qtyStr = String(p.quantity || '').trim();
+    const imgUrl = String(p.image_front_small_url || p.image_url || '').trim();
+
+    if (_barcodeTargetMode === 'shopping') {
+      state.shoppingList.unshift({
+        id: 'ean-' + Date.now(),
+        name: displayTitle,
+        spec: qtyStr || '1×',
+        quantity: '1×',
+        checked: false,
+        recipeTitle: `📊 Barcode ${ean}`,
+        imageUrl: imgUrl,
+        updatedAt: Date.now()
+      });
+      await saveShoppingList();
+      renderShoppingList();
+      renderOffersTab();
+      closeBarcodeScannerModal();
+      showToast(`🛒 „${displayTitle}“ auf die Einkaufsliste gesetzt!`);
+      return;
+    }
+
+    closeBarcodeScannerModal();
+    openPantryConfirmModal(
+      [
+        {
+          id: 'ean-' + Date.now(),
+          name: displayTitle,
+          spec: qtyStr,
+          packageLabel: qtyStr || '',
+          imageUrl: imgUrl
+        }
+      ],
+      '📊 Barcode-Scan'
+    );
+  } catch (err) {
+    if (box) {
+      box.innerHTML = `<div class="section-card" style="text-align:center; padding:14px; color:#fca5a5;">⚠️ OpenFoodFacts nicht erreichbar (${escapeHtml(String(err?.message || 'Netzwerkfehler'))}).</div>`;
+    }
+  }
+}
+
+// --- Kontext-Kurzhilfe („?“) pro Reiter (v65) ---
+const TAB_QUICK_HELP_TIPS = {
+  recipes: {
+    title: '🍲 Kurzhilfe · Rezepte',
+    tips: [
+      { icon: '⚡', text: 'Nutze „⚡ ≤ 25 Min“ für schnelle Feierabend-Gerichte oder „🕒 Zuletzt“ für deine zuletzt geöffneten Rezepte.' },
+      { icon: '📅', text: 'Oben in der „Heute“-Karte kannst du Zutaten sofort auf die Einkaufsliste setzen, kochen oder Reste planen.' },
+      { icon: '💑', text: 'Tippe auf „Swipen“, um mit der Familie schnell per Daumen hoch/runter über das nächste Essen abzustimmen.' }
+    ]
+  },
+  planner: {
+    title: '📅 Kurzhilfe · Woche',
+    tips: [
+      { icon: '⇄', text: 'Zwei Wochentage tauschen: Tippe auf „⇄“ beim ersten Tag und anschließend auf den Zieltag.' },
+      { icon: '↩️', text: 'Versehentlich einen Tag geleert? Unten oben erscheint 5 Sekunden lang „↩️ Rückgängig“.' },
+      { icon: '✨', text: 'Unter „Werkzeuge ▼“ findest du KI-Wochenplanung, Resteverwertung, Multi-Timer & die Online-Suche.' }
+    ]
+  },
+  offers: {
+    title: '🏷️ Kurzhilfe · Angebote',
+    tips: [
+      { icon: '📖', text: 'Prospekte laden jetzt erst beim Öffnen dieses Reiters – so startet die App schneller und ohne CORS-Fehler.' },
+      { icon: '📌', text: 'Tippe im Prospekt direkt auf einen Artikel, um Preis & Bild zu markieren und in die Einkaufsliste zu legen.' },
+      { icon: '⚙️', text: 'Über „⚙️ Händler“ blendest du Supermärkte ein oder aus – entfernte Händler zeigen keine Deals mehr an.' }
+    ]
+  },
+  shopping: {
+    title: '🛒 Kurzhilfe · Einkauf',
+    tips: [
+      { icon: '🛒', text: 'Im „🛒 Einkaufs-Modus“ werden Schrift & Checkboxen riesig, Ablenkungen ausgeblendet und das Display bleibt wach.' },
+      { icon: '👆', text: 'Wischgesten: Zeile nach rechts wischen = abhaken, nach links wischen = löschen (mit Undo-Button!).' },
+      { icon: '📊', text: 'Mit „📊“ scannst du EAN-Barcodes oder tippst sie ein – Produkte landen direkt auf deiner Liste.' }
+    ]
+  },
+  pantry: {
+    title: '🥫 Kurzhilfe · Vorrat',
+    tips: [
+      { icon: '📊', text: 'Nutze „📊 Barcode“ oder „📷 Foto“: Nichts wird ungefragt gespeichert – du bestätigst immer zuerst im Dialog.' },
+      { icon: '👆', text: 'Wischgesten: Karte nach rechts wischen = „+1 Pack.“ auffüllen, nach links = sofort nachkaufen.' },
+      { icon: '✎', text: 'Mit „✎ 100%“ kannst du Restmengen, Packungsgrößen (z.B. 15 L = 100 %) und MHD direkt bearbeiten.' }
+    ]
+  },
+  household: {
+    title: '👨‍👩‍👧‍👦 Kurzhilfe · Haushalt',
+    tips: [
+      { icon: '🧹', text: 'Mit „Daten aufräumen“ entfernst du leere Vorräte, doppelte Rezepte & alte Prospekt-Pins mit Undo-Schutz.' },
+      { icon: '🔗', text: 'Teile den Einladungs-Link oder QR-Code, damit alle Familienmitglieder denselben Live-Stand sehen.' },
+      { icon: '🛡️', text: 'Nutze die Sicherheits- & Update-Karten, um Supabase-RLS aktuell zu halten und alle Updates nachzulesen.' }
+    ]
+  },
+  import: {
+    title: '＋ Kurzhilfe · Rezept-Import',
+    tips: [
+      { icon: '🌐', text: 'Füge einfach den Link von Chefkoch, Blogs, freundin.de oder Instagram ein – Zutaten & Bild werden 1:1 erkannt.' },
+      { icon: '📷', text: 'Unter „Foto-Scan“ liest die App Kochbuch-Seiten oder Screenshots automatisch aus.' },
+      { icon: '🔎', text: 'Über die Live-Suche kannst du auch nach Schlagwörtern wie „eiweißreich“, „gesund“ oder „Low Carb“ suchen.' }
+    ]
+  },
+  updates: {
+    title: '📋 Kurzhilfe · Updates',
+    tips: [
+      { icon: '🆕', text: 'Hier sind alle neuen Versionen dauerhaft gesammelt – inkl. Schnell-Buttons direkt zur jeweiligen Funktion.' },
+      { icon: '🔍', text: 'Filtere nach Funktionen, Design, Fehlerbehebungen oder suche gezielt nach Begriffen.' },
+      { icon: '🔄', text: 'Mit „🔄 Prüfen“ oben rechts lädst du sofort die neueste Live-Version von GitHub.' }
+    ]
+  }
+};
+
+function openTabQuickHelpModal() {
+  const modal = document.getElementById('tabHelpModal');
+  const titleEl = document.getElementById('tabHelpHeaderTitle');
+  const bodyEl = document.getElementById('tabHelpBody');
+  if (!modal || !bodyEl) return;
+  const tabKey = state.activeTab || 'recipes';
+  const info = TAB_QUICK_HELP_TIPS[tabKey] || TAB_QUICK_HELP_TIPS.recipes;
+  if (titleEl) titleEl.textContent = info.title;
+  bodyEl.innerHTML = info.tips
+    .map(
+      (t) =>
+        `<div class="help-tip-item"><span style="font-size:18px; line-height:1.1; flex-shrink:0;">${t.icon}</span><span>${escapeHtml(t.text)}</span></div>`
+    )
+    .join('') +
+    `<button type="button" class="btn btn-primary" style="margin-top:8px;" onclick="closeTabQuickHelpModal()">Alles klar!</button>`;
+  modal.classList.add('open');
+}
+
+function closeTabQuickHelpModal() {
+  const modal = document.getElementById('tabHelpModal');
+  if (modal) modal.classList.remove('open');
 }
